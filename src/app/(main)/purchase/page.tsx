@@ -5,6 +5,7 @@
  *
  * 三个 Tab：采购订单 | 采购清单（成员提需求）| 供应商需求
  * 统计卡：待下单 / 进行中 / 已完成 / 总金额（无财务权限显示 —）
+ * ★ 2026-08-25：采购清单 Tab 由卡片流改为表格样式（信息/功能不减，仅换布局）
  * 权限：PageGuard pageKey='purchase'；采购部身份由 department.name 判定
  */
 
@@ -13,7 +14,6 @@ import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, usePathname } from 'next/navigation'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useFocusHighlight } from '@/hooks/use-focus-highlight'
-import { FocusRing } from '@/components/ui/focus-ring'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -383,6 +383,26 @@ function PurchasePageInner() {
     }
   }, [tab, focusKind, focusId, ordersData])
 
+  // ── 采购清单命中行闪烁 3s + 滚动到视口中央（表格行，与订单 Tab 同款原生实现）──
+  const [flashRequestId, setFlashRequestId] = useState<string | null>(null)
+  const requestRowRef = useRef<HTMLTableRowElement>(null)
+  const reqFlashedRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (tab !== 'requests' || focusKind !== 'request' || !focusId || !requestsData) return
+    if (reqFlashedRef.current === focusId) return
+    if (!requestsData.items.some((pr) => pr.id === focusId)) return
+    reqFlashedRef.current = focusId
+    setFlashRequestId(focusId)
+    const raf = requestAnimationFrame(() =>
+      requestRowRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }),
+    )
+    const t = setTimeout(() => setFlashRequestId(null), 3000)
+    return () => {
+      cancelAnimationFrame(raf)
+      clearTimeout(t)
+    }
+  }, [tab, focusKind, focusId, requestsData])
+
   // ── 采购清单命中不到时提示一次（列表 limit=50 一次拉全）──
   const reqNotFoundRef = useRef<string | null>(null)
   useEffect(() => {
@@ -732,7 +752,7 @@ function PurchasePageInner() {
           )}
         </TabsContent>
 
-        {/* ── Tab2 采购清单 ── */}
+        {/* ── Tab2 采购清单（★ 2026-08-25 改为表格样式：信息与原卡片版一一对应，功能不减）── */}
         <TabsContent value="requests" className="mt-3">
           <div className="mb-2 flex items-center justify-end">
             <Button
@@ -753,56 +773,98 @@ function PurchasePageInner() {
               暂无采购清单，点击右上角「提需求」发起
             </div>
           ) : (
-            <div className="space-y-2">
-              {(() => {
-                const filtered = mineOnly
-                  ? requestsData.items.filter((pr) => pr.requester?.id === user?.id)
-                  : requestsData.items
-                if (filtered.length === 0) {
-                  return (
-                    <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
-                      没有你发布的采购清单；点右上角「提需求」发起，或取消「我的清单」筛选查看全部
-                    </div>
-                  )
-                }
-                return filtered.map((pr) => {
-                const meta = PR_STATUS_META[pr.status] ?? { label: pr.status, cls: '' }
+            (() => {
+              const filtered = mineOnly
+                ? requestsData.items.filter((pr) => pr.requester?.id === user?.id)
+                : requestsData.items
+              if (filtered.length === 0) {
                 return (
-                  <FocusRing key={pr.id} id={pr.id} focusId={tab === 'requests' ? focusId : null}>
-                  <div className="rounded-lg border p-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-xs font-semibold">{pr.code}</span>
-                      <span className="text-sm font-medium">{pr.title}</span>
-                      <Badge className={cn('text-xs', meta.cls)}>{meta.label}</Badge>
-                      {pr.priority === 'URGENT' && (
-                        <Badge variant="destructive" className="text-[10px]">
-                          紧急
-                        </Badge>
-                      )}
-                      <span className="ml-auto text-xs text-muted-foreground">
-                        {pr.requester.name} 提于 {fmtDate(pr.createdAt)}
-                      </span>
-                    </div>
-                    <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                      <span>
-                        <span className="font-mono text-primary">{pr.project.code}</span> {pr.project.name}
-                      </span>
-                      <span>{pr._count.items} 项物料</span>
-                      {pr._count.supplierRequests > 0 && <span>已分解 {pr._count.supplierRequests} 个需求</span>}
-                      {pr.expectedArrivalDate && <span>期望 {fmtDate(pr.expectedArrivalDate)}</span>}
-                      {pr.handler && <span>经办：{pr.handler.name}</span>}
-                    </div>
-                    {pr.status === 'REJECTED' && pr.rejectReason && (
-                      <p className="mt-1.5 rounded bg-red-50 px-2 py-1 text-xs text-red-600 dark:bg-red-950/30 dark:text-red-400">
-                        驳回原因:{pr.rejectReason}
-                      </p>
-                    )}
+                  <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
+                    没有你发布的采购清单；点右上角「提需求」发起，或取消「我的清单」筛选查看全部
                   </div>
-                  </FocusRing>
                 )
-                })
-              })()}
-            </div>
+              }
+              return (
+                <div className="overflow-x-auto rounded-lg border">
+                  <table className="w-full text-sm">
+                    <thead className="bg-muted/50 text-left text-xs text-muted-foreground">
+                      <tr>
+                        <th className="whitespace-nowrap px-3 py-2 font-medium">编号</th>
+                        <th className="px-3 py-2 font-medium">标题</th>
+                        <th className="whitespace-nowrap px-3 py-2 font-medium">项目</th>
+                        <th className="whitespace-nowrap px-3 py-2 font-medium">状态</th>
+                        <th className="hidden whitespace-nowrap px-3 py-2 text-right font-medium md:table-cell">物料</th>
+                        <th className="hidden whitespace-nowrap px-3 py-2 text-right font-medium md:table-cell">分解</th>
+                        <th className="hidden whitespace-nowrap px-3 py-2 font-medium sm:table-cell">期望到货</th>
+                        <th className="hidden whitespace-nowrap px-3 py-2 font-medium lg:table-cell">提出人</th>
+                        <th className="hidden whitespace-nowrap px-3 py-2 font-medium lg:table-cell">提交日期</th>
+                        <th className="hidden whitespace-nowrap px-3 py-2 font-medium lg:table-cell">经办人</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filtered.map((pr) => {
+                        const meta = PR_STATUS_META[pr.status] ?? { label: pr.status, cls: '' }
+                        return (
+                          <tr
+                            key={pr.id}
+                            ref={pr.id === flashRequestId ? requestRowRef : undefined}
+                            data-focus-id={pr.id === focusId ? pr.id : undefined}
+                            className={cn(
+                              'border-t transition-colors hover:bg-muted/40',
+                              pr.id === flashRequestId && 'focus-ring-flash',
+                            )}
+                          >
+                            <td className="whitespace-nowrap px-3 py-2">
+                              <span className="font-mono text-xs font-semibold">{pr.code}</span>
+                            </td>
+                            <td className="max-w-[20em] px-3 py-2">
+                              <div className="flex items-center gap-1">
+                                <span className="truncate text-xs">{pr.title}</span>
+                                {pr.priority === 'URGENT' && (
+                                  <Badge variant="destructive" className="shrink-0 px-1 py-0 text-[9px]">
+                                    紧急
+                                  </Badge>
+                                )}
+                              </div>
+                              {pr.status === 'REJECTED' && pr.rejectReason && (
+                                <p className="mt-0.5 text-[11px] text-red-600 dark:text-red-400">
+                                  驳回原因:{pr.rejectReason}
+                                </p>
+                              )}
+                            </td>
+                            <td className="whitespace-nowrap px-3 py-2 text-xs">
+                              <span className="font-mono text-primary">{pr.project.code}</span>
+                              <span className="ml-1 text-muted-foreground">{pr.project.name}</span>
+                            </td>
+                            <td className="whitespace-nowrap px-3 py-2">
+                              <Badge className={cn('text-xs', meta.cls)}>{meta.label}</Badge>
+                            </td>
+                            <td className="hidden whitespace-nowrap px-3 py-2 text-right text-xs text-muted-foreground md:table-cell">
+                              {pr._count.items} 项
+                            </td>
+                            <td className="hidden whitespace-nowrap px-3 py-2 text-right text-xs text-muted-foreground md:table-cell">
+                              {pr._count.supplierRequests > 0 ? `${pr._count.supplierRequests} 个` : '—'}
+                            </td>
+                            <td className="hidden whitespace-nowrap px-3 py-2 text-xs text-muted-foreground sm:table-cell">
+                              {fmtDate(pr.expectedArrivalDate)}
+                            </td>
+                            <td className="hidden whitespace-nowrap px-3 py-2 text-xs lg:table-cell">
+                              {pr.requester?.name ?? '—'}
+                            </td>
+                            <td className="hidden whitespace-nowrap px-3 py-2 text-xs text-muted-foreground lg:table-cell">
+                              {fmtDate(pr.createdAt)}
+                            </td>
+                            <td className="hidden whitespace-nowrap px-3 py-2 text-xs lg:table-cell">
+                              {pr.handler?.name ?? '—'}
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )
+            })()
           )}
         </TabsContent>
 
