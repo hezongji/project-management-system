@@ -180,6 +180,125 @@ export async function exportOrgs(
   )
 }
 
+/** 导出采购订单列表（2026-08-25：采购模块导出，浏览器端 xlsx） */
+export async function exportPurchaseOrders(
+  orders: Array<{
+    code: string
+    title: string
+    projectCode: string
+    projectName: string
+    categoryLabel: string
+    supplierName: string | null
+    statusLabel: string
+    amount: number | null
+    itemCount: number
+    arrivalCount: number
+    plannedArrivalDate: string | null
+    createdAt: string
+    ownerName: string | null
+    isSupplementary: boolean
+  }>
+) {
+  await writeWorkbook(
+    [
+      {
+        name: '采购订单',
+        header: [
+          '订单编号',
+          '标题',
+          '项目编号',
+          '项目名称',
+          '类别',
+          '供应商',
+          '状态',
+          '金额(元)',
+          '明细行数',
+          '到货批次',
+          '计划到货',
+          '创建日期',
+          '负责人',
+          '追加',
+        ],
+        rows: orders.map((o) => [
+          o.code,
+          o.title,
+          o.projectCode,
+          o.projectName,
+          o.categoryLabel,
+          o.supplierName ?? '',
+          o.statusLabel,
+          o.amount ?? '',
+          o.itemCount,
+          o.arrivalCount,
+          o.plannedArrivalDate ?? '',
+          o.createdAt,
+          o.ownerName ?? '',
+          o.isSupplementary ? '是' : '',
+        ]),
+      },
+    ],
+    `采购订单-${new Date().toISOString().slice(0, 10)}.xlsx`
+  )
+}
+
+/** 导出采购清单列表（2026-08-25：采购模块导出） */
+export async function exportPurchaseRequests(
+  reqs: Array<{
+    code: string
+    title: string
+    projectCode: string
+    projectName: string
+    statusLabel: string
+    priorityLabel: string
+    itemCount: number
+    srCount: number
+    expectedArrivalDate: string | null
+    requesterName: string | null
+    createdAt: string
+    handlerName: string | null
+    rejectReason: string | null
+  }>
+) {
+  await writeWorkbook(
+    [
+      {
+        name: '采购清单',
+        header: [
+          '清单编号',
+          '标题',
+          '项目编号',
+          '项目名称',
+          '状态',
+          '紧急度',
+          '物料行数',
+          '分解任务数',
+          '期望到货',
+          '提出人',
+          '提交日期',
+          '经办人',
+          '驳回原因',
+        ],
+        rows: reqs.map((r) => [
+          r.code,
+          r.title,
+          r.projectCode,
+          r.projectName,
+          r.statusLabel,
+          r.priorityLabel,
+          r.itemCount,
+          r.srCount,
+          r.expectedArrivalDate ?? '',
+          r.requesterName ?? '',
+          r.createdAt,
+          r.handlerName ?? '',
+          r.rejectReason ?? '',
+        ]),
+      },
+    ],
+    `采购清单-${new Date().toISOString().slice(0, 10)}.xlsx`
+  )
+}
+
 // ───────────────────────────── file-requirements.xlsx ─────────────────────────────
 
 /** 下载文件条目导入模板（含两行示例） */

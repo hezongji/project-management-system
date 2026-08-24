@@ -33,6 +33,8 @@ import {
   ShoppingCart,
   ClipboardList,
   FileSpreadsheet,
+  Sparkles,
+  ListChecks,
   Loader2,
   Plus,
   CheckCircle2,
@@ -46,7 +48,10 @@ import { useConfirm } from '@/components/ui/confirm-dialog'
 import { OrderFormDialog } from '@/components/purchase/order-form-dialog'
 import { OrderDetailDialog } from '@/components/purchase/order-detail-dialog'
 import { RequestFormDialog } from '@/components/purchase/request-form-dialog'
-import { PurchaseImportDialog } from '@/components/purchase/purchase-import-dialog'
+import { AiPurchaseWorkbench } from '@/components/purchase/ai-purchase-workbench'
+import { SupplierRequestDetailDialog } from '@/components/purchase/supplier-request-detail-dialog'
+import { exportPurchaseOrders, exportPurchaseRequests } from '@/lib/excel-templates'
+import { FileDown } from 'lucide-react'
 
 // ───────────────────────────── 常量 ─────────────────────────────
 
@@ -106,8 +111,8 @@ interface OrderRow {
   createdAt: string
   project: { code: string; name: string }
   supplier: { name: string } | null
-  creator?: { id: string } | null
-  owner?: { id: string } | null
+  creator?: { id: string; name?: string } | null
+  owner?: { id: string; name?: string } | null
   _count: { items: number; arrivals: number }
 }
 
@@ -204,8 +209,14 @@ function PurchasePageInner() {
   const [requestFormOpen, setRequestFormOpen] = useState(false)
   // ★ Step4：DRAFT 编辑模式
   const [editOrderId, setEditOrderId] = useState<string | null>(null)
-  // Excel 导入（2026-08-22：上传→自动分解）
-  const [importOpen, setImportOpen] = useState(false)
+  // Excel 导入（★ 2026-08-25 重构：改为 AI 工作台——乱格式→标准表格→品牌归纳→供应商归单）
+  const [wbOpen, setWbOpen] = useState(false)
+  // ★ 2026-08-25：供应商需求详情/流转弹窗（导入→分解→转订单链路补全）
+  const [srDetailId, setSrDetailId] = useState<string | null>(null)
+  const [srDetailOpen, setSrDetailOpen] = useState(false)
+  // ★ 2026-08-25：SR 多选 + 按供应商归单生成
+  const [srSelected, setSrSelected] = useState<Set<string>>(new Set())
+  const [generating, setGenerating] = useState(false)
   // ★ V3：采购清单「我的清单」筛选（发布人视角）
   const [mineOnly, setMineOnly] = useState(false)
 
@@ -363,6 +374,87 @@ function PurchasePageInner() {
     queryClient.invalidateQueries({ queryKey: ['supplier-requests'] })
   }
 
+  // ── ★ 2026-08-25 导出 Excel：订单（按当前筛选拉全量，上限1000）、清单（当前视图）──
+  const [exporting, setExporting] = useState(false)
+  const exportOrders = async () => {
+    if (exporting) return
+    setExporting(true)
+    try {
+      const all: OrderRow[] = []
+      for (let p = 1; p <= 50; p++) {
+        const params = new URLSearchParams({ page: String(p), limit: '100' })
+        if (projectFilter) params.set('projectId', projectFilter)
+        if (statusFilter !== 'all') params.set('status', statusFilter)
+        if (categoryFilter !== 'all') params.set('category', categoryFilter)
+        if (supplierFilter) params.set('supplierId', supplierFilter)
+        const resp = await ApiService.get<OrdersResp>(`/purchase-orders?${params}`).then((r) => r.data)
+        all.push(...(resp?.items ?? []))
+        if (!resp || p >= resp.pagination.pages || all.length >= 1000) break
+      }
+      if (all.length === 0) {
+        toast({ description: '当前筛选下没有可导出的订单' })
+        return
+      }
+      await exportPurchaseOrders(
+        all.map((o) => ({
+          code: o.code,
+          title: o.title,
+          projectCode: o.project.code,
+          projectName: o.project.name,
+          categoryLabel: CATEGORY_LABEL[o.category] ?? o.category,
+          supplierName: o.supplier?.name ?? null,
+          statusLabel: ORDER_STATUS_META[o.status]?.label ?? o.status,
+          amount: o.amount != null ? Number(o.amount) : null,
+          itemCount: o._count?.items ?? 0,
+          arrivalCount: o._count?.arrivals ?? 0,
+          plannedArrivalDate: o.plannedArrivalDate ? fmtDate(o.plannedArrivalDate) : null,
+          createdAt: fmtDate(o.createdAt),
+          ownerName: o.owner?.name ?? null,
+          isSupplementary: !!o.isSupplementary,
+        })),
+      )
+      toast({ description: `已导出 ${all.length} 条采购订单` })
+    } catch (e: unknown) {
+      toast({ title: '导出失败', description: e instanceof Error ? e.message : '', variant: 'destructive' })
+    } finally {
+      setExporting(false)
+    }
+  }
+  const exportRequests = async () => {
+    if (exporting) return
+    const list = requestsData?.items ?? []
+    const view = mineOnly ? list.filter((pr) => pr.requester?.id === user?.id) : list
+    if (view.length === 0) {
+      toast({ description: '当前没有可导出的采购清单' })
+      return
+    }
+    setExporting(true)
+    try {
+      await exportPurchaseRequests(
+        view.map((pr) => ({
+          code: pr.code,
+          title: pr.title,
+          projectCode: pr.project.code,
+          projectName: pr.project.name,
+          statusLabel: PR_STATUS_META[pr.status]?.label ?? pr.status,
+          priorityLabel: PRIORITY_LABEL[pr.priority] ?? pr.priority,
+          itemCount: pr._count?.items ?? 0,
+          srCount: pr._count?.supplierRequests ?? 0,
+          expectedArrivalDate: pr.expectedArrivalDate ? fmtDate(pr.expectedArrivalDate) : null,
+          requesterName: pr.requester?.name ?? null,
+          createdAt: fmtDate(pr.createdAt),
+          handlerName: pr.handler?.name ?? null,
+          rejectReason: pr.rejectReason,
+        })),
+      )
+      toast({ description: `已导出 ${view.length} 条采购清单` })
+    } catch (e: unknown) {
+      toast({ title: '导出失败', description: e instanceof Error ? e.message : '', variant: 'destructive' })
+    } finally {
+      setExporting(false)
+    }
+  }
+
   // ── 订单命中行闪烁 3s + 滚动到视口中央（原始 <tr> 无法用 div 版 FocusRing，原生实现）──
   const [flashOrderId, setFlashOrderId] = useState<string | null>(null)
   const orderRowRef = useRef<HTMLTableRowElement>(null)
@@ -434,6 +526,60 @@ function PurchasePageInner() {
     )
   }
 
+  // ── ★ 按供应商归单生成订单（采购模块重构核心交互：一个供应商一张外发订单）──
+  const selectableSrs = useMemo(
+    () =>
+      (srData?.items ?? [])
+        .filter((s) => ['PUBLISHED', 'QUOTED'].includes(s.status) && !s.order?.code)
+        .map((s) => s.id),
+    [srData],
+  )
+  const generateOrdersFromSrs = () => {
+    const ids = Array.from(srSelected)
+    if (ids.length === 0 || generating) return
+    const chosen = (srData?.items ?? []).filter((s) => srSelected.has(s.id))
+    const noSupplier = chosen.filter((s) => !s.supplier?.name)
+    if (noSupplier.length > 0) {
+      toast({
+        title: '部分任务未指定供应商',
+        description: `${noSupplier.map((s) => s.code).join('、')} 请先点开任务指定供应商，再勾选生成`,
+        variant: 'destructive',
+      })
+      return
+    }
+    const bySupplier = new Map<string, number>()
+    chosen.forEach((s) => {
+      const k = s.supplier?.name ?? '?'
+      bySupplier.set(k, (bySupplier.get(k) ?? 0) + 1)
+    })
+    confirm.ask(
+      '按供应商生成采购订单',
+      `将把 ${ids.length} 个任务按供应商归纳，生成 ${bySupplier.size} 张采购订单（草稿起步）：\n${Array.from(bySupplier.entries()).map(([n, c]) => `· ${n}：${c} 个任务`).join('\n')}\n\n确认生成？`,
+      async () => {
+        setGenerating(true)
+        try {
+          const res = await ApiService.post<{
+            orders: Array<{ id: string; code: string; supplierName: string }>
+          }>('/purchase-orders/generate', { supplierRequestIds: ids }, { timeout: 60_000 })
+          toast({
+            title: res.message ?? '已生成采购订单',
+            description: (res.data?.orders ?? []).map((o) => `${o.code}（${o.supplierName}）`).join('、'),
+          })
+          setSrSelected(new Set())
+          refreshAll()
+        } catch (e: unknown) {
+          const msg =
+            (e as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+            (e as Error).message
+          toast({ title: '生成失败', description: msg, variant: 'destructive' })
+        } finally {
+          setGenerating(false)
+        }
+      },
+      { confirmText: '生成订单' },
+    )
+  }
+
   // ── 删除工程第 6 棒：供应商需求删除（DRAFT/CANCELLED；权限终审在服务端创建人/采购部闸）──
   const deleteSupplierRequest = (sr: SupplierRequestRow) => {
     confirm.ask(
@@ -475,8 +621,8 @@ function PurchasePageInner() {
           <Button size="sm" variant="outline" onClick={() => setRequestFormOpen(true)}>
             <ClipboardList className="mr-1 h-4 w-4" /> 提需求
           </Button>
-          <Button size="sm" variant="outline" onClick={() => setImportOpen(true)}>
-            <FileSpreadsheet className="mr-1 h-4 w-4" /> 导入Excel
+          <Button size="sm" onClick={() => setWbOpen(true)}>
+            <Sparkles className="mr-1 h-4 w-4" /> AI 导入清单
           </Button>
         </div>
       </div>
@@ -748,13 +894,18 @@ function PurchasePageInner() {
                 total={ordersData.pagination.total}
                 onPageChange={setPage}
               />
+              <div className="flex justify-end">
+                <Button size="sm" variant="outline" className="h-7" onClick={exportOrders} disabled={exporting}>
+                  <FileDown className="mr-1 h-3.5 w-3.5" /> 导出Excel（按当前筛选）
+                </Button>
+              </div>
             </>
           )}
         </TabsContent>
 
         {/* ── Tab2 采购清单（★ 2026-08-25 改为表格样式：信息与原卡片版一一对应，功能不减）── */}
         <TabsContent value="requests" className="mt-3">
-          <div className="mb-2 flex items-center justify-end">
+          <div className="mb-2 flex items-center justify-end gap-2">
             <Button
               size="sm"
               variant={mineOnly ? 'default' : 'outline'}
@@ -762,6 +913,9 @@ function PurchasePageInner() {
               onClick={() => setMineOnly((v) => !v)}
             >
               <UserRound className="mr-1 h-3.5 w-3.5" /> 我的清单
+            </Button>
+            <Button size="sm" variant="outline" className="h-7 px-2.5 text-xs" onClick={exportRequests} disabled={exporting}>
+              <FileDown className="mr-1 h-3.5 w-3.5" /> 导出Excel
             </Button>
           </div>
           {requestsLoading ? (
@@ -868,8 +1022,24 @@ function PurchasePageInner() {
           )}
         </TabsContent>
 
-        {/* ── Tab3 供应商需求 ── */}
+        {/* ── Tab3 供应商需求（★ 2026-08-25：多选 + 按供应商归单生成订单）── */}
         <TabsContent value="srs" className="mt-3">
+          {isPurchase && srData && srData.items.length > 0 && (
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-muted-foreground">
+                勾选任务（需已指定供应商）→ 按供应商自动归纳，每个供应商生成一张采购订单
+              </p>
+              <Button
+                size="sm"
+                className="h-7"
+                disabled={srSelected.size === 0 || generating}
+                onClick={generateOrdersFromSrs}
+              >
+                {generating ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <ListChecks className="mr-1 h-3.5 w-3.5" />}
+                按供应商生成订单（已选 {srSelected.size}）
+              </Button>
+            </div>
+          )}
           {srLoading ? (
             <div className="flex justify-center py-12">
               <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
@@ -883,6 +1053,18 @@ function PurchasePageInner() {
               <table className="w-full text-sm">
                 <thead className="bg-muted/50 text-left text-xs text-muted-foreground">
                   <tr>
+                    {isPurchase && (
+                      <th className="w-9 px-2 py-2">
+                        <input
+                          type="checkbox"
+                          className="h-3.5 w-3.5"
+                          checked={selectableSrs.length > 0 && srSelected.size === selectableSrs.length}
+                          onChange={(e) =>
+                            setSrSelected(e.target.checked ? new Set(selectableSrs) : new Set())
+                          }
+                        />
+                      </th>
+                    )}
                     <th className="px-3 py-2 font-medium">编号</th>
                     <th className="px-3 py-2 font-medium">来源清单</th>
                     <th className="px-3 py-2 font-medium">供应商</th>
@@ -894,7 +1076,38 @@ function PurchasePageInner() {
                 </thead>
                 <tbody>
                   {srData.items.map((sr) => (
-                    <tr key={sr.id} className="border-t">
+                    <tr
+                      key={sr.id}
+                      className={cn(
+                        'cursor-pointer border-t transition-colors hover:bg-muted/40',
+                        srSelected.has(sr.id) && 'bg-primary/5',
+                      )}
+                      onClick={() => {
+                        setSrDetailId(sr.id)
+                        setSrDetailOpen(true)
+                      }}
+                    >
+                      {isPurchase && (
+                        <td className="px-2 py-2" onClick={(e) => e.stopPropagation()}>
+                          {['PUBLISHED', 'QUOTED'].includes(sr.status) && !sr.order?.code ? (
+                            <input
+                              type="checkbox"
+                              className="h-3.5 w-3.5"
+                              checked={srSelected.has(sr.id)}
+                              onChange={(e) =>
+                                setSrSelected((prev) => {
+                                  const next = new Set(prev)
+                                  if (e.target.checked) next.add(sr.id)
+                                  else next.delete(sr.id)
+                                  return next
+                                })
+                              }
+                            />
+                          ) : (
+                            <span className="text-xs text-muted-foreground" />
+                          )}
+                        </td>
+                      )}
                       <td className="whitespace-nowrap px-3 py-2 font-mono text-xs font-semibold">{sr.code}</td>
                       <td className="whitespace-nowrap px-3 py-2 text-xs">
                         {sr.request ? (
@@ -918,7 +1131,10 @@ function PurchasePageInner() {
                             size="sm"
                             variant="ghost"
                             className="h-7 px-2 text-xs text-destructive hover:text-destructive"
-                            onClick={() => deleteSupplierRequest(sr)}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              deleteSupplierRequest(sr)
+                            }}
                           >
                             <Trash2 className="mr-1 h-3.5 w-3.5" /> 删除
                           </Button>
@@ -966,11 +1182,30 @@ function PurchasePageInner() {
         defaultProjectId={urlProjectId || null}
         onCreated={refreshAll}
       />
-      <PurchaseImportDialog
-        open={importOpen}
-        onOpenChange={setImportOpen}
+      {/* ★ AI 采购工作台：乱格式清单 → 标准表格 → 品牌归纳 → 指定供应商 → 按供应商归单生成订单 */}
+      <AiPurchaseWorkbench
+        open={wbOpen}
+        onOpenChange={setWbOpen}
         projectId={urlProjectId || ''}
         onImported={refreshAll}
+        onViewOrder={(orderId) => {
+          setTab('orders')
+          setDetailOrderId(orderId)
+          setDetailOpen(true)
+        }}
+      />
+      {/* ★ 供应商需求详情/流转：报价 → 转订单（自动生成 CG-* 草稿订单）；查看订单跳订单 Tab */}
+      <SupplierRequestDetailDialog
+        srId={srDetailId}
+        open={srDetailOpen}
+        onOpenChange={setSrDetailOpen}
+        onChanged={refreshAll}
+        onViewOrder={(orderId) => {
+          setSrDetailOpen(false)
+          setTab('orders')
+          setDetailOrderId(orderId)
+          setDetailOpen(true)
+        }}
       />
       {confirm.render}
     </div>

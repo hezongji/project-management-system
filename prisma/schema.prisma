@@ -837,8 +837,8 @@ model SupplierRequest {                             // ★ 品牌采购任务（
   quoteAmount Decimal? @db.Decimal(14,2)           // 供应商报价总额（= 明细 sum，冗余）
   quoteNote   String?                              // 报价备注（付款条件、交期等）
   quotedAt    DateTime?
-  // ── 下单关联（1:1：本表持 FK，PurchaseOrder.supplierRequest 为反向导航）──
-  orderId     String?   @unique                    // 转成的采购订单（一个需求 → 一张订单）
+  // ── 下单关联（★ 2026-08-25 重构 1:N：多品牌任务可合并到同一张订单，按供应商归单）──
+  orderId     String?                              // 所属采购订单（同供应商多品牌合并）
   order       PurchaseOrder? @relation("SupplierRequestOrder", fields: [orderId], references: [id])
   creatorId   String                               // 采购经办人
   creator     User    @relation("SupplierRequestCreator", fields: [creatorId], references: [id])
@@ -896,8 +896,8 @@ model PurchaseOrder {                               // ★ 采购订单（订单
   owner         User?               @relation("PurchaseOwner", fields: [ownerId], references: [id])
   creatorId     String
   creator       User                @relation("PurchaseCreator", fields: [creatorId], references: [id])
-  // ★ 溯源：来自哪个采购需求（1:1 反向导航，FK 在 SupplierRequest.orderId）
-  supplierRequest SupplierRequest?  @relation("SupplierRequestOrder")
+  // ★ 溯源：来自哪些采购需求（★ 2026-08-25 重构 1:N：一个供应商一张订单，可合并多品牌任务）
+  supplierRequests SupplierRequest[] @relation("SupplierRequestOrder")
   createdAt     DateTime            @default(now())
   updatedAt     DateTime            @updatedAt
 

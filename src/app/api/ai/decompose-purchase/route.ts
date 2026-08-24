@@ -74,8 +74,8 @@ const PROMPT = [
   '3. unit 是单位，未写明默认 "件"；原文有单位（台/米/个/套/箱/卷/桶…）则保留原文',
   '4. spec 提取型号/电压/功率/规格参数，没有则为空字符串',
   '5. name 是简洁名称（不含数量）',
-  '只输出严格 JSON 数组，不要解释、不要 Markdown 代码块。格式示例：',
-  '[{"name":"三相异步电机","spec":"380V 5.5kW","quantity":2,"unit":"台"},{"name":"电缆","spec":"","quantity":3,"unit":"米"}]',
+  '只输出严格 JSON 对象，不要解释、不要 Markdown 代码块。格式示例：',
+  '{"items":[{"name":"三相异步电机","spec":"380V 5.5kW","quantity":2,"unit":"台"},{"name":"电缆","spec":"","quantity":3,"unit":"米"}]}',
 ].join('\n')
 
 const EXCEL_PROMPT = [
@@ -168,32 +168,40 @@ export const POST = apiHandler(async (request: NextRequest) => {
   assertAiConfigured()
   const body = BodySchema.parse(await request.json())
 
-  // ─────────────── 模式2：Excel 表格智能解析 ───────────────
+  // ─────────────── 模式2：Excel 表格智能解析（★ jsonMode + 重试：生产稳定性）───────────────
   if (body.mode === 'excel' && body.rows) {
     const matrix = toCellMatrix(body.rows, body.header)
-    let content: string | null
+    let parsed: Record<string, unknown> | null = null
     try {
-      const res = await chatCompletion(
-        [
-          { role: 'system', content: EXCEL_PROMPT },
+      // 最多 2 次尝试（首次 jsonMode；空结果时降级重试一次），控制总时长在网关超时内
+      for (let attempt = 0; attempt < 2 && !parsed; attempt++) {
+        const res = await chatCompletion(
+          [
+            { role: 'system', content: EXCEL_PROMPT },
+            {
+              role: 'user',
+              content: JSON.stringify({
+                header: body.header ? matrix[0] : undefined,
+                rows: body.header ? matrix.slice(1) : matrix,
+                note: 'rows 为 Excel 原始行（未去表头）' + (body.header ? '' : '，第 1 行即表头'),
+              }),
+            },
+          ],
           {
-            role: 'user',
-            content: JSON.stringify({
-              header: body.header ? matrix[0] : undefined,
-              rows: body.header ? matrix.slice(1) : matrix,
-              note: 'rows 为 Excel 原始行（未去表头）' + (body.header ? '' : '，第 1 行即表头'),
-            }),
+            temperature: 0,
+            max_completion_tokens: 6144,
+            timeoutMs: 50000,
+            jsonMode: true,
           },
-        ],
-        { temperature: 0.1, max_completion_tokens: 6144, timeoutMs: 90000 },
-      )
-      content = res.content
+        )
+        const candidate = res.content ? extractJsonObject(res.content) : null
+        if (candidate && Array.isArray(candidate.items)) parsed = candidate
+      }
     } catch (err) {
       throw miMoToApiError(err)
     }
 
-    const parsed = content ? extractJsonObject(content) : null
-    if (parsed === null || !Array.isArray(parsed.items)) {
+    if (parsed === null) {
       return ok({ items: [], uncertain: [] }, 'AI 未能解析该清单，请检查表格内容或改用手填')
     }
     const items = (parsed.items as unknown[])
@@ -212,30 +220,37 @@ export const POST = apiHandler(async (request: NextRequest) => {
     return ok({ items, uncertain }, msg)
   }
 
-  // ─────────────── 模式1：自由文本分解（原逻辑不动） ───────────────
+  // ─────────────── 模式1：自由文本分解（★ jsonMode + 重试）───────────────
   const { text } = body as { text: string }
-  let content: string | null
+  let parsedObj: Record<string, unknown> | null = null
   try {
-    const res = await chatCompletion(
-      [
-        { role: 'system', content: PROMPT },
-        { role: 'user', content: text },
-      ],
-      { temperature: 0.1, max_completion_tokens: 1536, timeoutMs: 45000 },
-    )
-    content = res.content
+    for (let attempt = 0; attempt < 2 && !parsedObj; attempt++) {
+      const res = await chatCompletion(
+        [
+          { role: 'system', content: PROMPT },
+          { role: 'user', content: text },
+        ],
+        {
+          temperature: 0,
+          max_completion_tokens: 1536,
+          timeoutMs: 30000,
+          jsonMode: true,
+        },
+      )
+      parsedObj = res.content ? extractJsonObject(res.content) : null
+    }
   } catch (err) {
     throw miMoToApiError(err)
   }
+  const items = Array.isArray(parsedObj?.items)
+    ? (parsedObj!.items as unknown[])
+        .map(normalizeItem)
+        .filter((x): x is ParsedItem => x !== null)
+        .slice(0, MAX_ITEMS)
+    : []
 
-  const parsed = content ? extractJsonArray(content) : null
-  if (parsed === null) {
+  if (items.length === 0) {
     return ok({ items: [] }, 'AI 未能解析出明细，请换更明确的描述或直接手填')
   }
-  const items = parsed
-    .map(normalizeItem)
-    .filter((x): x is ParsedItem => x !== null)
-    .slice(0, MAX_ITEMS)
-
   return ok({ items }, `已分解 ${items.length} 条明细`)
 })

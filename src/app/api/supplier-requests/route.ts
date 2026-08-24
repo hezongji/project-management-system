@@ -47,6 +47,7 @@ const createSchema = z.object({
   requestId: z.string().optional().nullable(), // 来源采购清单（可选=独立发起）
   title: z.string().trim().optional().nullable(),
   category: z.enum(['MECHANICAL', 'ELECTRICAL', 'OTHER']).optional(),
+  brand: z.string().trim().optional().nullable(), // ★ 2026-08-25 品牌汇总维度（与 ai-import 对齐；归单聚合依赖）
   expectedDate: z.string().datetime().optional().nullable(),
   remark: z.string().trim().optional().nullable(),
   publish: z.boolean().optional(), // true=直接发布 PUBLISHED，否则 DRAFT
@@ -161,6 +162,7 @@ export const POST = apiHandler(async (request: NextRequest) => {
         requestId: body.requestId ?? null,
         title: body.title ?? null,
         category: body.category ?? 'OTHER',
+        brand: body.brand ?? null, // ★ 2026-08-25 修复：品牌汇总维度丢失（归单 brands 聚合依赖此字段）
         status: body.publish ? 'PUBLISHED' : 'DRAFT',
         expectedDate: body.expectedDate ? new Date(body.expectedDate) : null,
         creatorId: user.userId,
