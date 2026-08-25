@@ -101,6 +101,15 @@ const SR_STATUS_LABEL: Record<string, string> = {
   CANCELLED: '已取消',
 }
 
+/** ★ 筛选接线：三个 Tab 各自的状态筛选值域（Tab 切换时若当前值不在目标值域则重置为 all） */
+const ORDER_STATUS_FILTERS = new Set([
+  'all',
+  ...Object.keys(STATUS_GROUPS),
+  ...Object.keys(ORDER_STATUS_META),
+])
+const PR_STATUS_FILTERS = new Set(['all', ...Object.keys(PR_STATUS_META)])
+const SR_STATUS_FILTERS = new Set(['all', ...Object.keys(SR_STATUS_LABEL)])
+
 const fmtMoney = (n: number | null | undefined) =>
   n == null ? '—' : `¥${Number(n).toLocaleString('zh-CN')}`
 
@@ -346,6 +355,13 @@ function PurchasePageInner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusId])
 
+  // ── ★ 筛选接线：状态筛选值随 Tab 适配——切 Tab 时若当前值不属于目标 Tab 状态集则重置为 all ──
+  useEffect(() => {
+    const valid =
+      tab === 'requests' ? PR_STATUS_FILTERS : tab === 'srs' ? SR_STATUS_FILTERS : ORDER_STATUS_FILTERS
+    if (!valid.has(statusFilter)) setStatusFilter('all')
+  }, [tab, statusFilter])
+
   // ── 订单列表（★ Step4：项目下拉筛选值 projectFilter + 供应商 supplierFilter）──
   const ordersQueryStr = useMemo(() => {
     const params = new URLSearchParams({ page: String(page), limit: '20' })
@@ -362,21 +378,40 @@ function PurchasePageInner() {
     queryFn: () => fetchOrdersResp(ordersQueryStr),
   })
 
-  // ── 采购清单列表 ──
+  // ── 采购清单列表（★ 筛选接线：项目/状态/类别接入页面筛选；无供应商维度——清单阶段未定供应商）──
+  const requestsQueryStr = useMemo(() => {
+    const params = new URLSearchParams({ limit: '50' })
+    if (projectFilter) params.set('projectId', projectFilter)
+    // 防御：跨 Tab 残留的订单状态值（如 PENDING 聚合组）不落入 PR 查询
+    if (statusFilter !== 'all' && PR_STATUS_FILTERS.has(statusFilter)) params.set('status', statusFilter)
+    if (categoryFilter !== 'all') params.set('category', categoryFilter)
+    return params.toString()
+  }, [projectFilter, statusFilter, categoryFilter])
+
   const { data: requestsData, isLoading: requestsLoading } = useQuery({
-    queryKey: ['purchase-requests', urlProjectId],
+    queryKey: ['purchase-requests', requestsQueryStr],
     queryFn: () =>
       ApiService.get<{ items: RequestRow[]; pagination: { total: number } }>(
-        `/purchase-requests?limit=50${urlProjectId ? `&projectId=${urlProjectId}` : ''}`,
+        `/purchase-requests?${requestsQueryStr}`,
       ).then((r) => r.data),
   })
 
-  // ── 供应商需求列表 ──
+  // ── 供应商需求列表（★ 筛选接线：项目/状态/类别/供应商四维全接）──
+  const srQueryStr = useMemo(() => {
+    const params = new URLSearchParams({ limit: '50' })
+    if (projectFilter) params.set('projectId', projectFilter)
+    // 防御：跨 Tab 残留的订单状态值（如 PENDING 聚合组）不落入 SR 查询
+    if (statusFilter !== 'all' && SR_STATUS_FILTERS.has(statusFilter)) params.set('status', statusFilter)
+    if (categoryFilter !== 'all') params.set('category', categoryFilter)
+    if (supplierFilter) params.set('supplierId', supplierFilter)
+    return params.toString()
+  }, [projectFilter, statusFilter, categoryFilter, supplierFilter])
+
   const { data: srData, isLoading: srLoading } = useQuery({
-    queryKey: ['supplier-requests', urlProjectId],
+    queryKey: ['supplier-requests', srQueryStr],
     queryFn: () =>
       ApiService.get<{ items: SupplierRequestRow[]; pagination: { total: number } }>(
-        `/supplier-requests?limit=50${urlProjectId ? `&projectId=${urlProjectId}` : ''}`,
+        `/supplier-requests?${srQueryStr}`,
       ).then((r) => r.data),
   })
 
@@ -887,17 +922,34 @@ function PurchasePageInner() {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">全部状态</SelectItem>
-            {/* ★ 与统计卡一致的状态聚合组（点击统计卡即设为这两个值） */}
-            {Object.entries(STATUS_GROUPS).map(([v, g]) => (
-              <SelectItem key={v} value={v}>
-                {g.label}
-              </SelectItem>
-            ))}
-            {Object.entries(ORDER_STATUS_META).map(([v, m]) => (
-              <SelectItem key={v} value={v}>
-                {m.label}
-              </SelectItem>
-            ))}
+            {/* ★ 状态选项随 Tab 适配：订单=聚合组+九状态；采购清单=PR 状态集；供应商需求=SR 状态集 */}
+            {tab === 'requests'
+              ? Object.entries(PR_STATUS_META).map(([v, m]) => (
+                  <SelectItem key={v} value={v}>
+                    {m.label}
+                  </SelectItem>
+                ))
+              : tab === 'srs'
+                ? Object.entries(SR_STATUS_LABEL).map(([v, l]) => (
+                    <SelectItem key={v} value={v}>
+                      {l}
+                    </SelectItem>
+                  ))
+                : (
+                  <>
+                    {/* ★ 与统计卡一致的状态聚合组（点击统计卡即设为这两个值） */}
+                    {Object.entries(STATUS_GROUPS).map(([v, g]) => (
+                      <SelectItem key={v} value={v}>
+                        {g.label}
+                      </SelectItem>
+                    ))}
+                    {Object.entries(ORDER_STATUS_META).map(([v, m]) => (
+                      <SelectItem key={v} value={v}>
+                        {m.label}
+                      </SelectItem>
+                    ))}
+                  </>
+                )}
           </SelectContent>
         </Select>
         <Select
@@ -919,25 +971,28 @@ function PurchasePageInner() {
             ))}
           </SelectContent>
         </Select>
-        <Select
-          value={supplierFilter}
-          onValueChange={(v) => {
-            setSupplierFilter(v === 'all' ? '' : v)
-            setPage(1)
-          }}
-        >
-          <SelectTrigger className="h-8 w-40 text-xs">
-            <SelectValue placeholder="全部供应商" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">全部供应商</SelectItem>
-            {supplierOptions.map((s) => (
-              <SelectItem key={s.id} value={s.id}>
-                {s.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        {/* 供应商筛选（★ 采购清单 Tab 不适用——清单阶段未定供应商，隐藏；订单/供应商需求两 Tab 共用） */}
+        {tab !== 'requests' && (
+          <Select
+            value={supplierFilter}
+            onValueChange={(v) => {
+              setSupplierFilter(v === 'all' ? '' : v)
+              setPage(1)
+            }}
+          >
+            <SelectTrigger className="h-8 w-40 text-xs">
+              <SelectValue placeholder="全部供应商" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">全部供应商</SelectItem>
+              {supplierOptions.map((s) => (
+                <SelectItem key={s.id} value={s.id}>
+                  {s.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
       </div>
 
       {/* 三 Tab */}

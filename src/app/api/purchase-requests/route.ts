@@ -67,6 +67,7 @@ export const GET = apiHandler(async (request: NextRequest) => {
   const { searchParams } = new URL(request.url)
   const status = searchParams.get('status')
   const projectId = searchParams.get('projectId')
+  const category = searchParams.get('category') // ★ 页面筛选接线补参：类别维度（模型有 category 字段）
 
   // 可见性：ADMIN/采购部全量；其余=我提的 ∪ 成员项目的
   const visibility = await visiblePurchaseRequestFilter(user.userId, user.role)
@@ -77,6 +78,9 @@ export const GET = apiHandler(async (request: NextRequest) => {
       status: status as Prisma.EnumPurchaseRequestStatusFilter['equals'],
     }),
     ...(projectId && { projectId }),
+    ...(category && {
+      category: category as Prisma.EnumPurchaseCategoryFilter['equals'],
+    }),
   }
 
   const [items, total] = await Promise.all([

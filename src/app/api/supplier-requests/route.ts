@@ -78,6 +78,7 @@ export const GET = apiHandler(async (request: NextRequest) => {
   const status = searchParams.get('status')
   const projectId = searchParams.get('projectId')
   const supplierId = searchParams.get('supplierId')
+  const category = searchParams.get('category') // ★ 页面筛选接线补参：类别维度（模型有 category 字段）
 
   // ★ Step3：可见性统一走 visibleSupplierRequestScope（硬性要求 C：ADMIN/采购部全量；
   // 其余=创建人 ∪ 溯源清单发布人 ∪ 被授权，项目成员不再可见）
@@ -87,7 +88,10 @@ export const GET = apiHandler(async (request: NextRequest) => {
     ...visibility,
     ...(status && { status: status as Prisma.EnumSupplierRequestStatusFilter['equals'] }),
     ...(projectId && { projectId }),
-    ...(supplierId && { supplierId }),
+    ...(supplierId && { supplierId }), // = 匹配：supplierId 可空时 NULL 记录不命中，只返回已绑定该供应商的记录
+    ...(category && {
+      category: category as Prisma.EnumPurchaseCategoryFilter['equals'],
+    }),
   }
 
   const [items, total] = await Promise.all([
