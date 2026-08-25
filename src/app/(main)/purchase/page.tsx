@@ -313,10 +313,12 @@ function PurchasePageInner() {
     locatedRef.current = focusId
     const isOrder = !!new URLSearchParams(window.location.search).get('orderId')
     if (!isOrder) {
-      // requestId → 采购清单 tab（列表一次拉 50 条无分页 UI）；清掉「我的清单」筛选防目标被藏
+      // requestId → 采购清单 tab（列表一次拉 50 条无分页 UI）；清掉「我的清单」及残留状态/类别筛选防目标被过滤
       setFocusKind('request')
       setTab('requests')
       setMineOnly(false)
+      setStatusFilter('all')
+      setCategoryFilter('all')
       return
     }
     // orderId → 订单 tab：清状态/类别/供应商筛选，分块查到所在页（每批100=5页，最多4批=20页）
