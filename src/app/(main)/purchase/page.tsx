@@ -6,6 +6,7 @@
  * 三个 Tab：采购订单 | 采购清单（成员提需求）| 供应商需求
  * 统计卡：待下单 / 进行中 / 已完成 / 总金额（无财务权限显示 —）
  * ★ 2026-08-25：采购清单 Tab 由卡片流改为表格样式（信息/功能不减，仅换布局）
+ * ★ 2026-08-25：统计卡可点击——按卡片状态组过滤订单列表并滚动定位/闪烁首条（金额卡不可点）
  * 权限：PageGuard pageKey='purchase'；采购部身份由 department.name 判定
  */
 
@@ -38,6 +39,7 @@ import {
   Loader2,
   Plus,
   CheckCircle2,
+  ChevronRight,
   DollarSign,
   Clock,
   UserRound,
@@ -66,6 +68,12 @@ const ORDER_STATUS_META: Record<string, { label: string; cls: string }> = {
   PARTIAL: { label: '部分到货', cls: 'bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300' },
   COMPLETED: { label: '已完成', cls: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300' },
   CANCELLED: { label: '已取消', cls: 'bg-muted text-muted-foreground line-through' },
+}
+
+/** ★ 统计卡状态聚合组：点卡片=statusFilter 设为该组；API 仅支持单 status，组内由前端并行拉取合并（见 fetchOrdersResp） */
+const STATUS_GROUPS: Record<string, { label: string; statuses: string[] }> = {
+  PENDING: { label: '待处理', statuses: ['DRAFT', 'CONTRACT_PENDING', 'CONFIRMED'] },
+  ACTIVE: { label: '进行中', statuses: ['ORDERED', 'PREPARING', 'SHIPPED', 'PARTIAL'] },
 }
 
 const CATEGORY_LABEL: Record<string, string> = {
@@ -128,6 +136,71 @@ interface OrdersResp {
     cancelled: number
     totalAmount: number | null
     monthAmount: number | null
+  }
+}
+
+/**
+ * ★ 统计卡聚合组取数：API 仅支持单 status 筛选，聚合组（PENDING/ACTIVE）改为
+ * 逐状态并行分块拉取（100/页、每状态上限 500，与导出/跨页定位同款模式），
+ * 按 createdAt 倒序合并后在前端分页（20/页）；stats 各响应只含各自状态、逐字段求和还原组口径。
+ */
+const GROUP_CHUNK = 100
+const GROUP_MAX_PER_STATUS = 500
+
+async function fetchOrdersResp(qsStr: string): Promise<OrdersResp | undefined> {
+  const params = new URLSearchParams(qsStr)
+  const status = params.get('status')
+  const group = status ? STATUS_GROUPS[status] : undefined
+  if (!group) return ApiService.get<OrdersResp>(`/purchase-orders?${qsStr}`).then((r) => r.data)
+
+  const page = Math.max(1, Number(params.get('page') ?? '1') || 1)
+  params.delete('status')
+  params.delete('page')
+  const baseQs = params.toString() // 保留项目/类别/供应商等其余筛选
+  const perStatus = await Promise.all(
+    group.statuses.map(async (s) => {
+      const items: OrderRow[] = []
+      let stats: OrdersResp['stats'] | undefined
+      for (let p = 1; p <= Math.ceil(GROUP_MAX_PER_STATUS / GROUP_CHUNK); p++) {
+        const qs = new URLSearchParams(baseQs)
+        qs.set('status', s)
+        qs.set('page', String(p))
+        qs.set('limit', String(GROUP_CHUNK))
+        const resp = await ApiService.get<OrdersResp>(`/purchase-orders?${qs}`).then((r) => r.data)
+        if (!resp) break
+        if (!stats) stats = resp.stats
+        items.push(...resp.items)
+        if (resp.items.length < GROUP_CHUNK || p >= resp.pagination.pages) break
+      }
+      return { items, stats }
+    }),
+  )
+  const merged = perStatus
+    .flatMap((r) => r.items)
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+  const pages = Math.max(1, Math.ceil(merged.length / 20))
+  const safePage = Math.min(page, pages)
+  const statsList = perStatus
+    .map((r) => r.stats)
+    .filter((s): s is NonNullable<OrdersResp['stats']> => !!s)
+  const sumNum = (ns: number[]) => ns.reduce((a, b) => a + b, 0)
+  const sumMoney = (ns: Array<number | null | undefined>) =>
+    ns.length === 0 || ns.every((n) => n == null) ? null : sumNum(ns.map((n) => n ?? 0))
+  return {
+    items: merged.slice((safePage - 1) * 20, safePage * 20),
+    pagination: { page: safePage, pages, total: merged.length },
+    stats: statsList.length
+      ? {
+          draft: sumNum(statsList.map((s) => s.draft ?? 0)),
+          ordered: sumNum(statsList.map((s) => s.ordered ?? 0)),
+          partial: sumNum(statsList.map((s) => s.partial ?? 0)),
+          inTransit: sumNum(statsList.map((s) => s.inTransit ?? 0)),
+          completed: sumNum(statsList.map((s) => s.completed ?? 0)),
+          cancelled: sumNum(statsList.map((s) => s.cancelled ?? 0)),
+          totalAmount: sumMoney(statsList.map((s) => s.totalAmount)),
+          monthAmount: sumMoney(statsList.map((s) => s.monthAmount)),
+        }
+      : undefined,
   }
 }
 
@@ -285,7 +358,8 @@ function PurchasePageInner() {
 
   const { data: ordersData, isLoading: ordersLoading } = useQuery({
     queryKey: ['purchase-orders', ordersQueryStr],
-    queryFn: () => ApiService.get<OrdersResp>(`/purchase-orders?${ordersQueryStr}`).then((r) => r.data),
+    // ★ 聚合组（PENDING/ACTIVE）走 fetchOrdersResp 多状态合并；单状态/全部维持单请求
+    queryFn: () => fetchOrdersResp(ordersQueryStr),
   })
 
   // ── 采购清单列表 ──
@@ -322,11 +396,21 @@ function PurchasePageInner() {
       ).then((r) => ((r.data as any)?.items ?? (r.data as any) ?? []) as Array<{ id: string; name: string }>),
   })
 
-  // ── ★ V3 新状态计数（后端 stats 未含新状态，前端轻量补查：limit=1 取 total）──
-  const { data: v3Counts } = useQuery({
-    queryKey: ['purchase-orders-v3-counts', projectFilter],
+  // ── ★ 统计卡计数（2026-08-25 改：独立于列表状态筛选，仅随项目过滤变化；API 单 status → 逐状态 limit=1 取 total）──
+  //    原先读 ordersData.stats 会随列表 status 筛选联动，卡片数字失真且点击定位判断会误报“暂无”
+  const { data: statusCounts } = useQuery({
+    queryKey: ['purchase-orders-status-counts', projectFilter],
     queryFn: async () => {
-      const statuses = ['CONTRACT_PENDING', 'CONFIRMED', 'PREPARING', 'SHIPPED'] as const
+      const statuses = [
+        'DRAFT',
+        'CONTRACT_PENDING',
+        'CONFIRMED',
+        'ORDERED',
+        'PREPARING',
+        'SHIPPED',
+        'PARTIAL',
+        'COMPLETED',
+      ] as const
       const results = await Promise.all(
         statuses.map((s) =>
           ApiService.get<{ pagination: { total: number } }>(
@@ -336,22 +420,39 @@ function PurchasePageInner() {
             .catch(() => 0),
         ),
       )
-      return {
-        contractPending: results[0],
-        confirmed: results[1],
-        preparing: results[2],
-        shipped: results[3],
-      }
+      return Object.fromEntries(statuses.map((s, i) => [s, results[i]])) as Record<string, number>
     },
   })
 
   const stats = ordersData?.stats
-  // ★ V3 分组：待处理=草稿+待合同+合同确认；进行中=已下单+备货+已发货+部分到货；已完成
+  // ★ V3 分组（与 STATUS_GROUPS 同步）：待处理=草稿+待合同+合同确认；进行中=已下单+备货+已发货+部分到货；已完成
   const pendingCount =
-    (stats?.draft ?? 0) + (v3Counts?.contractPending ?? 0) + (v3Counts?.confirmed ?? 0)
+    (statusCounts?.DRAFT ?? 0) +
+    (statusCounts?.CONTRACT_PENDING ?? 0) +
+    (statusCounts?.CONFIRMED ?? 0)
   const activeCount =
-    (stats?.inTransit ?? 0) + (v3Counts?.preparing ?? 0) + (v3Counts?.shipped ?? 0)
-  const doneCount = stats?.completed ?? 0
+    (statusCounts?.ORDERED ?? 0) +
+    (statusCounts?.PREPARING ?? 0) +
+    (statusCounts?.SHIPPED ?? 0) +
+    (statusCounts?.PARTIAL ?? 0)
+  const doneCount = statusCounts?.COMPLETED ?? 0
+
+  // ── ★ 统计卡点击定位：设对应状态筛选（聚合组见 STATUS_GROUPS）→ 切订单 Tab → 数据就绪后滚动+闪烁首条 ──
+  const [cardFocusToken, setCardFocusToken] = useState<string | null>(null)
+  const cardClickSeq = useRef(0) // 自增序号：同卡重复点击也能重新触发定位
+  const handleStatCardClick = (group: 'PENDING' | 'ACTIVE' | 'COMPLETED') => {
+    const label = group === 'COMPLETED' ? '已完成' : STATUS_GROUPS[group].label
+    const count = group === 'PENDING' ? pendingCount : group === 'ACTIVE' ? activeCount : doneCount
+    if (count <= 0) {
+      toast({ description: `「${label}」分类下暂无订单` })
+      return
+    }
+    setTab('orders')
+    setStatusFilter(group === 'COMPLETED' ? 'COMPLETED' : group)
+    setPage(1)
+    cardClickSeq.current += 1
+    setCardFocusToken(`${group}-${cardClickSeq.current}`)
+  }
   const openCreate = (supplementary = false) => {
     setSuppMode(supplementary)
     setSuppOfId(null)
@@ -381,16 +482,27 @@ function PurchasePageInner() {
     setExporting(true)
     try {
       const all: OrderRow[] = []
-      for (let p = 1; p <= 50; p++) {
-        const params = new URLSearchParams({ page: String(p), limit: '100' })
-        if (projectFilter) params.set('projectId', projectFilter)
-        if (statusFilter !== 'all') params.set('status', statusFilter)
-        if (categoryFilter !== 'all') params.set('category', categoryFilter)
-        if (supplierFilter) params.set('supplierId', supplierFilter)
-        const resp = await ApiService.get<OrdersResp>(`/purchase-orders?${params}`).then((r) => r.data)
-        all.push(...(resp?.items ?? []))
-        if (!resp || p >= resp.pagination.pages || all.length >= 1000) break
+      // ★ 聚合组（PENDING/ACTIVE）导出：组内逐状态拉取后合并（与列表口径一致）
+      const group = STATUS_GROUPS[statusFilter]
+      const exportStatuses = group
+        ? group.statuses
+        : statusFilter !== 'all'
+          ? [statusFilter]
+          : ['']
+      for (const s of exportStatuses) {
+        if (all.length >= 1000) break
+        for (let p = 1; p <= 50; p++) {
+          const params = new URLSearchParams({ page: String(p), limit: '100' })
+          if (projectFilter) params.set('projectId', projectFilter)
+          if (s) params.set('status', s)
+          if (categoryFilter !== 'all') params.set('category', categoryFilter)
+          if (supplierFilter) params.set('supplierId', supplierFilter)
+          const resp = await ApiService.get<OrdersResp>(`/purchase-orders?${params}`).then((r) => r.data)
+          all.push(...(resp?.items ?? []))
+          if (!resp || p >= resp.pagination.pages || all.length >= 1000) break
+        }
       }
+      all.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
       if (all.length === 0) {
         toast({ description: '当前筛选下没有可导出的订单' })
         return
@@ -474,6 +586,28 @@ function PurchasePageInner() {
       clearTimeout(t)
     }
   }, [tab, focusKind, focusId, ordersData])
+
+  // ── ★ 统计卡点击定位：列表数据就绪 → 滚动到该分类首条并复用 focus-ring-flash 闪烁 3s ──
+  const cardFlashedRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (!cardFocusToken || tab !== 'orders' || ordersLoading || !ordersData) return
+    if (cardFlashedRef.current === cardFocusToken) return
+    cardFlashedRef.current = cardFocusToken
+    const first = ordersData.items[0]
+    if (!first) {
+      toast({ description: '该分类在当前筛选范围内暂无订单' })
+      return
+    }
+    setFlashOrderId(first.id)
+    const raf = requestAnimationFrame(() =>
+      orderRowRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }),
+    )
+    const t = setTimeout(() => setFlashOrderId(null), 3000)
+    return () => {
+      cancelAnimationFrame(raf)
+      clearTimeout(t)
+    }
+  }, [cardFocusToken, tab, ordersLoading, ordersData, toast])
 
   // ── 采购清单命中行闪烁 3s + 滚动到视口中央（表格行，与订单 Tab 同款原生实现）──
   const [flashRequestId, setFlashRequestId] = useState<string | null>(null)
@@ -644,22 +778,42 @@ function PurchasePageInner() {
         </div>
       )}
 
-      {/* 统计卡（★ V3 新分组） */}
+      {/* 统计卡（★ V3 新分组；★ 2026-08-25 前三卡可点击：设状态筛选+滚动定位到列表首条，金额卡不可点） */}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {(
           [
-            { title: '待处理（草稿/待合同/合同确认）', value: pendingCount, icon: Clock, tone: 'text-amber-500' },
-            { title: '进行中（下单/备货/发货/部分到货）', value: activeCount, icon: ShoppingCart, tone: 'text-blue-500' },
-            { title: '已完成', value: doneCount, icon: CheckCircle2, tone: 'text-emerald-500' },
+            { title: '待处理（草稿/待合同/合同确认）', value: pendingCount, icon: Clock, tone: 'text-amber-500', group: 'PENDING' },
+            { title: '进行中（下单/备货/发货/部分到货）', value: activeCount, icon: ShoppingCart, tone: 'text-blue-500', group: 'ACTIVE' },
+            { title: '已完成', value: doneCount, icon: CheckCircle2, tone: 'text-emerald-500', group: 'COMPLETED' },
           ] as const
-        ).map(({ title, value, icon: Icon, tone }) => (
-          <Card key={title}>
+        ).map(({ title, value, icon: Icon, tone, group }) => (
+          <Card
+            key={title}
+            role="button"
+            tabIndex={0}
+            title="点击按该状态筛选并定位到列表首条"
+            aria-label={`点击查看${title}的订单`}
+            onClick={() => handleStatCardClick(group)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault()
+                handleStatCardClick(group)
+              }
+            }}
+            className="group cursor-pointer transition-all hover:-translate-y-0.5 hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+          >
             <CardContent className="flex items-center justify-between p-4">
               <div>
                 <p className="text-xs text-muted-foreground">{title}</p>
                 <p className="mt-1 text-2xl font-semibold">{value}</p>
               </div>
-              <Icon className={cn('h-8 w-8 opacity-60', tone)} />
+              <div className="relative">
+                <Icon className={cn('h-8 w-8 opacity-60', tone)} />
+                {/* 可点击暗示：hover 时图标角落浮现小箭头 */}
+                <span className="absolute -bottom-1.5 -right-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-primary text-primary-foreground opacity-0 shadow-sm transition-opacity group-hover:opacity-100">
+                  <ChevronRight className="h-3 w-3" />
+                </span>
+              </div>
             </CardContent>
           </Card>
         ))}
@@ -733,6 +887,12 @@ function PurchasePageInner() {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">全部状态</SelectItem>
+            {/* ★ 与统计卡一致的状态聚合组（点击统计卡即设为这两个值） */}
+            {Object.entries(STATUS_GROUPS).map(([v, g]) => (
+              <SelectItem key={v} value={v}>
+                {g.label}
+              </SelectItem>
+            ))}
             {Object.entries(ORDER_STATUS_META).map(([v, m]) => (
               <SelectItem key={v} value={v}>
                 {m.label}
