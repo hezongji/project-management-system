@@ -17,7 +17,7 @@
  * API 层已按 userId 隔离）。
  */
 
-import { Suspense, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -93,6 +93,11 @@ function TodosPageInner() {
   const [tab, setTab] = useState<'todo' | 'urge'>(
     searchParams.get('src') === '催办' ? 'urge' : 'todo',
   )
+  /** 同路由 search 变化不重挂载：用户已停在 /todos 时再次跳 /todos?src=催办
+   *  （通知铃/工作台入口），useEffect 兜底同步 Tab（首次挂载走 useState 初始化器） */
+  useEffect(() => {
+    if (searchParams.get('src') === '催办') setTab('urge')
+  }, [searchParams])
   /** 待办列表状态：0=未完成 / 1=已完成 */
   const [doneFilter, setDoneFilter] = useState<0 | 1>(0)
   const [togglingId, setTogglingId] = useState<string | null>(null)
@@ -146,10 +151,15 @@ function TodosPageInner() {
     }, { confirmText: '撤回催办', destructive: true })
   }
 
-  /** 催办行跳转：进入对应项目的交付事务（files 页按 projectId+requirementId 定位高亮） */
+  /** 催办行跳转：进入对应项目的交付事务（files 页按 projectId+requirementId 定位高亮）；
+   *  projectId/requirementId 任一为空视为数据不完整，提示后不跳转（防御脏数据行） */
   const goUrgeFile = (u: UrgeItem) => {
+    if (!u.projectId || !u.requirementId) {
+      toast({ variant: 'destructive', description: '催办目标数据不完整' })
+      return
+    }
     router.push(
-      `/files?projectId=${u.projectId}&requirementId=${u.requirementId}&src=${encodeURIComponent('催办')}`,
+      `/files?projectId=${encodeURIComponent(u.projectId)}&requirementId=${encodeURIComponent(u.requirementId)}&src=${encodeURIComponent('催办')}`,
     )
   }
 

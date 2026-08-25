@@ -46,35 +46,50 @@ const api = async (method, path, body) => {
   return { status: res.status, json }
 }
 
-// ── 1. 建待办 link=/projects ──
+// ── 1–4. 待办生命周期（建→查→PATCH→DELETE）；try/finally 兜底，中途任一步
+//    断言失败/抛错也不残留测试待办（finally 按标题标记扫 done=0/1，仍在则 DELETE） ──
 const MARK = `QA-B4-e2e-${Date.now()}`
-const created = await api('POST', '/todos', {
-  title: `【${MARK}】自建测试待办`,
-  link: '/projects',
-  priority: 'HIGH',
-})
-check('POST /todos 建待办(link=/projects)', created.status === 201, `status=${created.status}`)
-const todoId = created.json?.data?.id
-check('  返回 id + link 透传', !!todoId && created.json?.data?.link === '/projects')
+try {
+  // ── 1. 建待办 link=/projects ──
+  const created = await api('POST', '/todos', {
+    title: `【${MARK}】自建测试待办`,
+    link: '/projects',
+    priority: 'HIGH',
+  })
+  check('POST /todos 建待办(link=/projects)', created.status === 201, `status=${created.status}`)
+  const todoId = created.json?.data?.id
+  check('  返回 id + link 透传', !!todoId && created.json?.data?.link === '/projects')
 
-// ── 2. done=0 含它 ──
-const undone = await api('GET', '/todos?done=0')
-const found0 = (undone.json?.data ?? []).find((t) => t.id === todoId)
-check('GET /todos?done=0 含新建待办', undone.status === 200 && !!found0, `title=${found0?.title}`)
+  // ── 2. done=0 含它 ──
+  const undone = await api('GET', '/todos?done=0')
+  const found0 = (undone.json?.data ?? []).find((t) => t.id === todoId)
+  check('GET /todos?done=0 含新建待办', undone.status === 200 && !!found0, `title=${found0?.title}`)
 
-// ── 3. PATCH 完成 → done=1 含它 ──
-const patched = await api('PATCH', `/todos/${todoId}`, { done: true })
-check('PATCH /todos/:id {done:true}', patched.status === 200, `status=${patched.status}`)
-const doneList = await api('GET', '/todos?done=1')
-const found1 = (doneList.json?.data ?? []).find((t) => t.id === todoId)
-check('GET /todos?done=1 含已完成待办', doneList.status === 200 && !!found1, `doneAt=${found1?.doneAt}`)
+  // ── 3. PATCH 完成 → done=1 含它 ──
+  const patched = await api('PATCH', `/todos/${todoId}`, { done: true })
+  check('PATCH /todos/:id {done:true}', patched.status === 200, `status=${patched.status}`)
+  const doneList = await api('GET', '/todos?done=1')
+  const found1 = (doneList.json?.data ?? []).find((t) => t.id === todoId)
+  check('GET /todos?done=1 含已完成待办', doneList.status === 200 && !!found1, `doneAt=${found1?.doneAt}`)
 
-// ── 4. DELETE 存在性 + 清理 ──
-const deleted = await api('DELETE', `/todos/${todoId}`)
-check('DELETE /todos/:id（API 存在，可物理删除）', deleted.status === 200, `status=${deleted.status}`)
-const afterDel = await api('GET', `/todos?done=0`)
-const gone = !(afterDel.json?.data ?? []).some((t) => t.id === todoId)
-check('  删除后 done=0 不再含它', gone)
+  // ── 4. DELETE 存在性 + 清理 ──
+  const deleted = await api('DELETE', `/todos/${todoId}`)
+  check('DELETE /todos/:id（API 存在，可物理删除）', deleted.status === 200, `status=${deleted.status}`)
+  const afterDel = await api('GET', `/todos?done=0`)
+  const gone = !(afterDel.json?.data ?? []).some((t) => t.id === todoId)
+  check('  删除后 done=0 不再含它', gone)
+} finally {
+  // 兑底清理：若测试待办仍存在（按标题标记 MARK 扫 done=0/1）则 DELETE，不留脏数据
+  try {
+    const leftovers = []
+    for (const done of [0, 1]) {
+      const list = await api('GET', `/todos?done=${done}&limit=1000`)
+      leftovers.push(...(list.json?.data ?? []).filter((t) => (t.title ?? '').includes(MARK)))
+    }
+    for (const t of leftovers) await api('DELETE', `/todos/${t.id}`)
+    if (leftovers.length > 0) console.log(`🧹 兑底清理 ${leftovers.length} 条残留测试待办（【${MARK}】）`)
+  } catch {}
+}
 
 // ── 5. /urges/mine 字段完整性 ──
 const urges = await api('GET', '/urges/mine')
@@ -94,6 +109,14 @@ check(
 
 // ── 6. 修4：link 白名单（外部链接 400） ──
 const evil = await api('POST', '/todos', { title: `【${MARK}】外链`, link: 'http://evil.example.com' })
+if (evil.status === 201) {
+  // 反向断言失败（白名单失效，外链被建成）：先删掉刚建的 evil 待办再判 FAIL，不留脏数据
+  const evilId = evil.json?.data?.id
+  if (evilId) {
+    await api('DELETE', `/todos/${evilId}`)
+    console.log(`🧹 已清理白名单失效时误建的 evil 待办（${evilId}）`)
+  }
+}
 check('POST /todos link=http://外链 被拒(400)', evil.status === 400, `status=${evil.status} msg=${evil.json?.error?.message ?? ''}`)
 
 // ── 7. /todos 页面冒烟（SSR 200 + 壳完整） ──
