@@ -175,15 +175,17 @@ export function OrderFormDialog({
       const res = await ApiService.post<{
         items: DecomposeExcelItem[]
         uncertain: Array<{ row: number; reason: string }>
+        warnings?: string[]
       }>(
         '/ai/decompose-purchase',
         { mode: 'excel', rows },
-        { timeout: 120_000 },
+        { timeout: 240_000 },
       )
       const got = res.data?.items ?? []
       const uncertain = res.data?.uncertain ?? []
+      const parseWarnings = res.data?.warnings ?? []
       if (got.length === 0) {
-        toast({ variant: 'destructive', description: 'AI 未能从表格中识别出物料，请检查列内容或改用手填' })
+        toast({ variant: 'destructive', description: res.message || 'AI 未能从表格中识别出物料，请检查列内容或改用手填' })
         return
       }
       setItems((prev) => {
@@ -230,8 +232,16 @@ export function OrderFormDialog({
           description: `另有 ${uncertain.length} 行未能识别（如合计/空行），已跳过`,
         })
       }
+      if (parseWarnings.length > 0) {
+        toast({
+          description: `${parseWarnings.length} 个分段解析失败：${parseWarnings.slice(0, 2).join('；')}。请核对下方明细有无缺漏`,
+        })
+      }
     } catch (e) {
-      toast({ variant: 'destructive', description: e instanceof Error ? e.message : 'Excel 导入失败' })
+      const msg =
+        (e as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+        (e as Error).message
+      toast({ variant: 'destructive', description: msg || 'Excel 导入失败' })
     } finally {
       setExcelBusy(false)
       if (excelInputRef.current) excelInputRef.current.value = ''

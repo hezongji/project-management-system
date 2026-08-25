@@ -3,7 +3,7 @@ import { prisma } from '@/lib/prisma'
 import { apiHandler, created, requireAuth, ApiError } from '@/lib/api-helpers'
 import { nextPurchaseOrderCode } from '@/lib/purchase-codes'
 import { orderNotifyTargets } from '@/lib/purchase-workflow'
-import type { Prisma, PurchaseCategory } from '@prisma/client'
+import { Prisma, type PurchaseCategory } from '@prisma/client'
 import { z } from 'zod'
 
 /**
@@ -82,8 +82,11 @@ export const POST = apiHandler(async (request: NextRequest) => {
     select: { id: true, name: true },
   })
 
-  const result = await prisma.$transaction(
-    async (tx: Prisma.TransactionClient) => {
+  // ★ 2026-08-25 修复：并发导入可能生成重复编号（PR/SR/CG code 为应用层生成，findFirst 取号存在竞态）
+  //   → P2002（唯一约束冲突）时整体重试一次；仍失败则抛出明确错误，不让前端看到裸 500
+  const importTx = () =>
+    prisma.$transaction(
+      async (tx: Prisma.TransactionClient) => {
       // ── 1. 采购清单 ──
       const prefix = `PR-${project.code}-`
       const last = await tx.purchaseRequest.findFirst({
@@ -350,6 +353,25 @@ export const POST = apiHandler(async (request: NextRequest) => {
     },
     { timeout: 60_000 },
   )
+
+  let result
+  try {
+    result = await importTx()
+  } catch (err) {
+    // 并发导入编号冲突（P2002）→ 重试一次
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+      try {
+        result = await importTx()
+      } catch (err2) {
+        if (err2 instanceof Prisma.PrismaClientKnownRequestError && err2.code === 'P2002') {
+          throw new ApiError(409, '导入编号冲突（可能有并发导入），请稍后重试', 'CONFLICT')
+        }
+        throw err2
+      }
+    } else {
+      throw err
+    }
+  }
 
   return created(
     result,

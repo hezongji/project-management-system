@@ -105,6 +105,7 @@ export function AiPurchaseWorkbench({ open, onOpenChange, projectId, projectName
   const [step, setStep] = React.useState<Step>('upload')
   const [rows, setRows] = React.useState<WbRow[]>([])
   const [uncertain, setUncertain] = React.useState<Array<{ row: number; reason: string }>>([])
+  const [warnings, setWarnings] = React.useState<string[]>([])
   const [parsing, setParsing] = React.useState(false)
   const [submitting, setSubmitting] = React.useState(false)
   const [result, setResult] = React.useState<ImportResult | null>(null)
@@ -118,6 +119,7 @@ export function AiPurchaseWorkbench({ open, onOpenChange, projectId, projectName
       setStep('upload')
       setRows([])
       setUncertain([])
+      setWarnings([])
       setResult(null)
       setBrandSupplier({})
       setSelectedProjectId(projectId ?? '')
@@ -169,10 +171,14 @@ export function AiPurchaseWorkbench({ open, onOpenChange, projectId, projectName
       if (matrix.length === 0) throw new Error('表格内容为空')
       if (matrix.length > 200) matrix.splice(200)
 
-      const res = await ApiService.post<{ items: AiParsedItem[]; uncertain: Array<{ row: number; reason: string }> }>(
+      const res = await ApiService.post<{
+        items: AiParsedItem[]
+        uncertain: Array<{ row: number; reason: string }>
+        warnings?: string[]
+      }>(
         '/ai/decompose-purchase',
         { mode: 'excel', rows: matrix },
-        { timeout: 120_000 },
+        { timeout: 240_000 },
       )
       const items = res.data?.items ?? []
       if (items.length === 0) {
@@ -191,6 +197,8 @@ export function AiPurchaseWorkbench({ open, onOpenChange, projectId, projectName
       setRows(parsed)
       const uncertainRows = res.data?.uncertain ?? []
       setUncertain(uncertainRows)
+      const parseWarnings = res.data?.warnings ?? []
+      setWarnings(parseWarnings)
       // AI 供应商建议 → 预填品牌→供应商
       const suggest: Record<string, string> = {}
       items.forEach((it, i) => {
@@ -203,9 +211,18 @@ export function AiPurchaseWorkbench({ open, onOpenChange, projectId, projectName
       })
       setBrandSupplier(suggest)
       setStep('edit')
-      toast({ description: `AI 已识别 ${items.length} 行${uncertainRows.length ? `，${uncertainRows.length} 行待人工确认` : ''}，请核对明细` })
+      toast({
+        description:
+          `AI 已识别 ${items.length} 行` +
+          (uncertainRows.length ? `，${uncertainRows.length} 行待人工确认` : '') +
+          (parseWarnings.length ? `；${parseWarnings.length} 个分段解析失败，请核对明细是否有缺漏` : '') +
+          '，请核对明细',
+      })
     } catch (err) {
-      toast({ variant: 'destructive', description: err instanceof Error ? err.message : '解析失败' })
+      const msg =
+        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+        (err as Error).message
+      toast({ variant: 'destructive', description: msg || '解析失败' })
     } finally {
       setParsing(false)
       if (fileRef.current) fileRef.current.value = ''
@@ -411,6 +428,13 @@ export function AiPurchaseWorkbench({ open, onOpenChange, projectId, projectName
         {/* ── Step 2: 核对明细（标准表格，全部可编辑）── */}
         {step === 'edit' && (
           <div className="space-y-3 py-2">
+            {warnings.length > 0 && (
+              <p className="flex items-start gap-1.5 rounded-md border border-red-200 bg-red-50 p-2 text-xs text-red-700 dark:border-red-900/50 dark:bg-red-950/20 dark:text-red-400">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                以下分段未能解析（已展示其余可识别行）：{warnings.slice(0, 3).join('；')}
+                {warnings.length > 3 ? '…' : ''}
+              </p>
+            )}
             {uncertain.length > 0 && (
               <p className="flex items-start gap-1.5 rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-700 dark:border-amber-900/50 dark:bg-amber-950/20 dark:text-amber-400">
                 <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
