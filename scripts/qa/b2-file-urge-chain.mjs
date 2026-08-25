@@ -44,6 +44,7 @@ async function req(method, path, body, headers = H) {
   const r = await fetch(`${BASE}${path}`, {
     method, headers,
     body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(30000), // 防挂死泄漏（qwen 预审）
   })
   const j = await r.json().catch(() => null)
   return { status: r.status, ok: r.ok, body: j?.data ?? j, raw: j }
@@ -182,6 +183,7 @@ try {
     fdS.append('file', new Blob([`QA-B2 交付内容 ${TS}`], { type: 'text/plain' }), `qa-b2-deliver-${TS}.txt`)
     const sb = await fetch(`${BASE}/file-requirements/${ids.requirementId}/submit`, {
       method: 'POST', headers: { Authorization: ids._HU1.Authorization }, body: fdS,
+      signal: AbortSignal.timeout(30000),
     })
     const sbj = await sb.json().catch(() => null)
     console.log(`  现场: POST submit(multipart) → ${sb.status}`, JSON.stringify(sbj).slice(0, 300))
@@ -211,19 +213,24 @@ try {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` }, // multipart 不可手设 Content-Type
       body: fd3,
+      signal: AbortSignal.timeout(30000),
     })
     const upj = await up.json().catch(() => null)
     console.log(`  现场: POST /files/upload → ${up.status}`, JSON.stringify(upj).slice(0, 350))
     ids.fileId = upj?.data?.file?.id ?? upj?.data?.id
     assert(up.ok && !!ids.fileId, `上传成功（fileId=${ids.fileId}, size=${upj?.data?.file?.size}）`)
+    if (up.ok && !ids.fileId) {
+      // 上传成功但响应壳提取不到 fileId → 无从登记反向清理，手动登记防孤儿（qwen 预审）
+      manual.push(`计划外上传文件（上传 2xx 但 fileId 提取失败，响应壳异常，需手动定位删除）`)
+    }
     if (ids.fileId) {
       cleanup.push({ label: `文件 ${ids.fileId}`, run: async () => (await req('DELETE', `/files/${ids.fileId}`)).ok })
 
       // [8] 预览(inline 200) + 下载(200 且字节一致)
       console.log('[8] 预览/下载…')
-      const pv = await fetch(`${BASE}/files/${ids.fileId}/preview`, { headers: { Authorization: `Bearer ${token}` } })
+      const pv = await fetch(`${BASE}/files/${ids.fileId}/preview`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(30000) })
       assert(pv.status === 200, `预览 200 inline（实际 ${pv.status}, Content-Type=${pv.headers.get('content-type')}）`)
-      const dl = await fetch(`${BASE}/files/${ids.fileId}/download`, { headers: { Authorization: `Bearer ${token}` } })
+      const dl = await fetch(`${BASE}/files/${ids.fileId}/download`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(30000) })
       const buf = dl.ok ? Buffer.from(await dl.arrayBuffer()) : Buffer.alloc(0)
       assert(dl.status === 200 && buf.length === png.length, `下载 200 且 ${buf.length} 字节与上传一致（实际 ${dl.status}）`)
     }

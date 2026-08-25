@@ -49,6 +49,7 @@ async function req(method, path, body, headers = H) {
   const r = await fetch(`${BASE}${path}`, {
     method, headers,
     body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(30000), // 防挂死泄漏（qwen 预审）
   })
   const j = await r.json().catch(() => null)
   return { status: r.status, ok: r.ok, body: j?.data ?? j, raw: j }
