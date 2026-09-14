@@ -63,6 +63,7 @@ const unusedExternalOrgWhere = {
 
 const orphanFileWhere = {
   requirementId: null,
+  folderId: null,
 } satisfies Prisma.FileWhereInput
 
 /** 空阶段统计：候选（无任务）剔除被 FileRequirement.phaseCode 弱引用的（与清理同算法） */
