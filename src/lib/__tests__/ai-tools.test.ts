@@ -9,7 +9,6 @@
 jest.mock('../prisma', () => ({
   prisma: {
     user: { findUnique: jest.fn() },
-    purchaseScopeGrant: { findMany: jest.fn() },
     project: { findMany: jest.fn() },
     purchaseOrder: { count: jest.fn(), findMany: jest.fn() },
     todoItem: { findMany: jest.fn() },
@@ -25,7 +24,6 @@ import { executeTool } from '../ai/tools'
 import type { AuthUser } from '../auth'
 
 const mockedUser = prisma.user.findUnique as jest.Mock
-const mockedGrants = prisma.purchaseScopeGrant.findMany as jest.Mock
 const mockedProjects = prisma.project.findMany as jest.Mock
 const mockedPoCount = prisma.purchaseOrder.count as jest.Mock
 const mockedPoFind = prisma.purchaseOrder.findMany as jest.Mock
@@ -78,12 +76,11 @@ describe('query_purchase_orders：金额脱敏（maskPurchaseFinance）', () => 
   /** 技术部工程师 + 无授权 → canViewPurchaseFinanceOf=false */
   function asNonFinanceMember() {
     mockedUser.mockResolvedValue({ department: { name: '技术部' }, purchaseFinanceGranted: false })
-    mockedGrants.mockResolvedValue([])
-  }
+    }
   /** 订单样例 */
   const order = {
     id: 'po1',
-    code: 'CG-DEMO25001-001',
+    code: 'YYGC25001-001',
     title: '电机采购',
     category: 'MECHANICAL',
     status: 'ORDERED',
@@ -97,7 +94,7 @@ describe('query_purchase_orders：金额脱敏（maskPurchaseFinance）', () => 
     project: { code: 'DEMO25001', name: '一期' },
     supplier: { name: '某供应商' },
     items: [{ name: '三相电机', quantity: 2, receivedQty: 0 }],
-    arrivals: [{ batchNo: 'CG-DEMO25001-001-1', arrivalDate: new Date('2026-08-10'), status: 'PARTIAL' }],
+    arrivals: [{ batchNo: 'YYGC25001-001-1', arrivalDate: new Date('2026-08-10'), status: 'PARTIAL' }],
   }
 
   it('MEMBER 无金额权限：financeVisible=false，amount/settlementAmount 脱敏为 null', async () => {
@@ -109,7 +106,7 @@ describe('query_purchase_orders：金额脱敏（maskPurchaseFinance）', () => 
     expect(json.financeVisible).toBe(false)
     expect(json.orders[0].amount).toBeNull()
     expect(json.orders[0].settlementAmount).toBeNull()
-    expect(json.orders[0].code).toBe('CG-DEMO25001-001') // 非金额字段保留
+    expect(json.orders[0].code).toBe('YYGC25001-001') // 非金额字段保留
     expect(json.orders[0].items[0].quantity).toBe(2)
   })
 

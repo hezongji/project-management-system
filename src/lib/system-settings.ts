@@ -12,7 +12,7 @@ export const STORAGE_QUOTA_DEFAULT_BYTES = 10 * 1024 * 1024 * 1024
 
 /** 内置设置项默认值（DB 无记录时按此口径） */
 export const DEFAULT_SETTINGS = {
-  registerEnabled: true,
+  registerEnabled: false,
   storageQuotaPerProjectBytes: STORAGE_QUOTA_DEFAULT_BYTES,
 } as const
 

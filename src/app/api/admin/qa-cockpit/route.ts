@@ -144,7 +144,7 @@ export const POST = apiHandler(async (request: NextRequest) => {
   // ── 分支1：跑体检 ──
   if (body.action === 'run') {
     if (runInFlight) throw new ApiError(409, '已有体检在执行中', 'CONFLICT')
-    const dims = (body.dims ?? Object.keys(DIM_SCRIPTS)).filter((d) => d in DIM_SCRIPTS)
+    const dims = (body.dims ?? Object.keys(DIM_SCRIPTS)).filter((d) => Object.prototype.hasOwnProperty.call(DIM_SCRIPTS, d))
     if (dims.length === 0) throw ApiError.badRequest('无有效维度')
 
     runInFlight = true

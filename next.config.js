@@ -1,40 +1,24 @@
-/** @type {import('next').NextConfig} */
+/** @type {import('next').BatchAddOptions | import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
   output: 'standalone',
-  images: {
-    remotePatterns: [
-      {
-        protocol: 'https',
-        hostname: '**',
-      },
-    ],
-  },
+  // 20260908 生产审计修复 P2-3：关闭 X-Powered-By 框架指纹
+  poweredByHeader: false,
+  // 网盘化（20260830-drive-war）：zip 流式打包依赖为 CJS callable，禁止 webpack 打包改写 require 语义
+  // MCP（2026-09-01）：官方 SDK 为 ESM + Node 内置模块，外部化避免 standalone 构建 trace 异常
+  serverExternalPackages: ['archiver', '@modelcontextprotocol/sdk'],
+  // 20260915 上线评测 D-P0-1：next/image 全站零使用，删除 remotePatterns 通配回源
+  // （Next 16.3.2 图片优化器存在未认证 RCE 公告 GHSA-2xp9-vwfh-vxw4，关回源即切断攻击面）
+  images: { unoptimized: true },
   env: {
     NEXTAUTH_URL: process.env.NEXTAUTH_URL,
     NEXTAUTH_SECRET: process.env.NEXTAUTH_SECRET,
     API_BASE_URL: process.env.API_BASE_URL || 'http://localhost:3001',
   },
+  // 20260908 生产审计修复 P2-1/P2-2：安全响应头统一由 nginx 下发（/etc/nginx/snippets/security-headers.conf），
+  // 此处不再重复设置，避免重复头与取值冲突（原 Referrer-Policy 与 nginx 不一致）。
   async headers() {
-    return [
-      {
-        source: '/(.*)',
-        headers: [
-          {
-            key: 'X-Frame-Options',
-            value: 'DENY',
-          },
-          {
-            key: 'X-Content-Type-Options',
-            value: 'nosniff',
-          },
-          {
-            key: 'Referrer-Policy',
-            value: 'origin-when-cross-origin',
-          },
-        ],
-      },
-    ];
+    return [];
   },
   async redirects() {
     // ── 旧路由 → 新路由 301 重定向映射表（P0-3，依据文档 §8.1 + 附录 A）──

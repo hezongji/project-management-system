@@ -23,6 +23,10 @@ model User {
   duties       String?                      // 职责描述
   role         GlobalRole @default(MEMBER)   // 全局角色
   isActive     Boolean  @default(true)
+  // ★ S1 修复（2026-09-02 评测）：首登/重置后强制改密；改密成功置 false
+  mustChangePassword Boolean @default(true)
+  // ★ 20260908 生产审计 P1-3：令牌版本，登录时写入 JWT 的 ver；改密/登出后自增即吊销旧令牌
+  tokenVersion Int @default(0)
   lastLoginAt  DateTime?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -61,14 +65,11 @@ model User {
   arrivalsCreated           GoodsArrival[]    @relation("ArrivalCreator")
   // ── ★ V3 新增（2026-08-22 采购金额可见授权 + 新实体反向关系）──
   purchaseFinanceGranted    Boolean @default(false)    // 管理员勾选：采购金额可见（取代 OWNER/MANAGER 默认）
-  purchaseGrants            PurchaseScopeGrant[] @relation("PurchaseGrantUser")
-  purchaseGrantsGiven       PurchaseScopeGrant[] @relation("PurchaseGrantor")
   contractConfirmed         PurchaseContract[]  @relation("ContractConfirmer")
   paymentsCreated           PurchasePayment[]   @relation("PaymentCreator")
   ordersReceived            PurchaseOrder[]     @relation("OrderReceiver")
   arrivalsReceived          GoodsArrival[]      @relation("ArrivalReceiver")
   arrivalsConfirmed         GoodsArrival[]      @relation("ArrivalConfirmer")
-  permissionsGiven ResourcePermission[] @relation("Grantor")
   activityLogs     ActivityLog[]
   // ── 项目费用模块反向关系（报销单+明细结构重构 2026-08-24）──
   expenseClaimsPayee     ExpenseClaim[] @relation("ExpenseClaimPayee")
@@ -348,6 +349,8 @@ model Task {
   revisions    TaskRevision[]
   comments     Comment[]
   @@index([projectId, phaseId, status])
+  @@index([assigneeId])
+  @@index([creatorId])
 }
 
 enum TaskStatus {
@@ -415,8 +418,20 @@ model FileCatalog {                                 // 目录树
   phaseCode String?                                 // 关联 PH01
   order     Int     @default(0)
   remark    String?                                 // 用途说明
+  // ── 网盘化（20260830-drive-war）：一棵树，阶段目录=受保护系统文件夹 ──
+  kind        FolderKind @default(USER)             // SYSTEM=阶段/系统目录(受保护) USER=用户自建
+  path        String    @default("")                // 物化路径 '/anc1/anc2/self' 祖先链判定/整树软删/面包屑
+  deletedAt   DateTime?                             // 软删（回收站）
+  deletedById String?                               // 删除人（审计，纯文本不建FK）
+  files     File[]
   requirements FileRequirement[]
   @@index([projectId, parentId])
+  @@index([projectId, deletedAt])
+}
+
+enum FolderKind {
+  SYSTEM
+  USER
 }
 
 enum FileScope    {
@@ -466,6 +481,8 @@ model File {
   requirement   FileRequirement? @relation(fields: [requirementId], references: [id])
   projectId     String
   project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  folderId      String?                         // ★ 网盘化：显式目录外键（storagePath 物理路径解耦，移动只改它）
+  folder        FileCatalog? @relation(fields: [folderId], references: [id], onDelete: SetNull)
   name          String                             // 显示名（含版本）
   originalName  String
   storagePath   String                             // {FILE_ROOT}/{projectId}/{catalogId}/{uuid}.{ext}
@@ -476,8 +493,13 @@ model File {
   uploadedById  String
   uploadedBy    User     @relation(fields: [uploadedById], references: [id])
   createdAt     DateTime @default(now())
+  // ── 网盘化：软删（回收站）──
+  deletedAt   DateTime?
+  deletedById String?
   accessLogs    FileAccessLog[]
   @@index([projectId, requirementId])
+  @@index([projectId, folderId, deletedAt])      // 网盘列表主查询
+  @@index([folderId, originalName])              // 同名版本合并判定
 }
 
 model FileAccessLog {
@@ -497,32 +519,14 @@ enum FileAccessAction {
   APPROVE
   REJECT
   OBSOLETE
-}
-
-model ResourcePermission {
-  id            String @id @default(cuid())
-  resourceType  ResType                            // PROJECT/PHASE/TASK/FILE_FOLDER/FILE_REQ
-  resourceId    String
-  principalType PrincipalType                      // USER/DEPARTMENT/ROLE
-  principalId   String
-  perms         Json                               // {view,edit,delete,assign,upload,download,approve}
-  grantedById   String
-  grantedBy     User   @relation("Grantor", fields: [grantedById], references: [id])
-  createdAt     DateTime @default(now())
-  @@unique([resourceType, resourceId, principalType, principalId])
-  @@index([resourceType, resourceId])
-}
-enum ResType        {
-  PROJECT
-  PHASE
-  TASK
-  FILE_FOLDER
-  FILE_REQ
-}
-enum PrincipalType  {
-  USER
-  DEPARTMENT
-  ROLE
+  MOVE
+  // ── 网盘化（20260830-drive-war）──
+  CREATE    // 目录创建
+  RENAME    // 目录/文件重命名
+  DELETE    // 软删（回收站）
+  RESTORE   // 恢复
+  PURGE     // 彻底删除
+  COPY
 }
 
 enum ConvType   {
@@ -546,6 +550,8 @@ model Conversation {
   project      Project? @relation(fields: [projectId], references: [id])
   createdBy    String
   lastMessageAt DateTime @default(now())
+  announcement String?                                 // 群公告（v1.2 W1，仅 OWNER/ADMIN 可发布）
+  announcementAt DateTime?
   members      ConversationMember[]
   messages     Message[]
   @@index([projectId])
@@ -560,6 +566,8 @@ model ConversationMember {
   role           MemberRole   @default(MEMBER)
   lastReadAt     DateTime?
   muted          Boolean  @default(false)
+  isPinned       Boolean  @default(false)              // 置顶（v1.2 W1）
+  hiddenAt       DateTime?                             // 删除会话（本地隐藏，新消息自动复活，v1.2 W1）
   joinedAt       DateTime @default(now())
   @@unique([conversationId, userId])
   @@index([userId])
@@ -569,6 +577,7 @@ enum MsgType {
   TEXT
   IMAGE
   FILE
+  VOICE
   TASK_CARD
   PHASE_CARD
   SYSTEM
@@ -876,7 +885,7 @@ model PurchaseOrder {                               // ★ 采购订单（订单
   id            String              @id @default(cuid())
   projectId     String
   project       Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  code          String              @unique         // 订单编号 CG-DEMO26001-001（应用层生成）
+  code          String              @unique         // 项目阶段编号，由 YYGC 项目编号派生生成
   category      PurchaseCategory    @default(MECHANICAL)
   supplierId    String?                             // 供应商（ExternalOrg.type=SUPPLIER）
   supplier      ExternalOrg?        @relation(fields: [supplierId], references: [id])
@@ -969,27 +978,13 @@ model PurchasePayment {
 }
 
 // ── ★ V3 新增：采购单据单独授权（硬性要求 C：管理员单独授权）──
-model PurchaseScopeGrant {
-  id            String   @id @default(cuid())
-  scopeType     String                            // PURCHASE_REQUEST | PURCHASE_ORDER | PURCHASE_ALL
-  scopeId       String?                           // 单据 id（PURCHASE_ALL 时为空）
-  userId        String
-  user          User @relation("PurchaseGrantUser", fields: [userId], references: [id])
-  canViewAmount Boolean @default(false)           // 是否同时可见金额（细粒度兑底）
-  grantedById   String
-  grantedBy     User @relation("PurchaseGrantor", fields: [grantedById], references: [id])
-  createdAt     DateTime @default(now())
-
-  @@unique([scopeType, scopeId, userId])
-  @@index([userId])
-}
-
 model PurchaseOrderItem {
   id          String   @id @default(cuid())
   orderId     String
   order       PurchaseOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
   name        String                  // 物料名称
   spec        String?                 // 规格型号
+  param       String?                 // ★ 参数（2026-08-25 字段统一：与清单/需求明细对齐，便于多批次合并汇总）
   brand       String?                 // ★ 品牌（贯穿清单→需求→订单全链路）
   quantity    Decimal  @db.Decimal(12,2) // 下单数量
   unit        String   @default("件")

@@ -18,7 +18,7 @@ import Link from 'next/link'
 import { Eye, EyeOff, Loader2 } from 'lucide-react'
 
 const loginSchema = z.object({
-  email: z.string().min(1, '请输入登录账号（姓名拼音）'),
+  email: z.string().min(1, '请输入登录账号（姓名 / 拼音 / 邮箱）'),
   password: z.string().min(1, '请输入密码'),
 })
 
@@ -89,7 +89,18 @@ export default function LoginPage() {
           /* 忽略全屏失败，不影响登录 */
         }
         
-        router.push('/')
+        // 登录后回跳：?next= 参数（W1-I3，防开放重定向仅允许站内路径）；否则进工作台
+        // 强制改密（2026-09-02 评测 fix-1）：mustChangePassword 时只进改密页，忽略 next
+        if (response.data.user.mustChangePassword) {
+          router.push('/change-password')
+          return
+        }
+        let target = '/'
+        if (typeof window !== 'undefined') {
+          const next = new URLSearchParams(window.location.search).get('next')
+          if (next && next.startsWith('/') && !next.startsWith('//')) target = next
+        }
+        router.push(target)
       } else {
         toast({
           title: '登录失败',
@@ -109,37 +120,28 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900 py-12 px-4 sm:px-6 lg:px-8">
+    <div className="page-enter min-h-screen flex items-center justify-center bg-background py-12 px-4 sm:px-6 lg:px-8">
       <div className="max-w-md w-full space-y-8">
         <div className="text-center">
           {/* 公司 Logo */}
           <img
             src="/logo.png"
-            alt="华澄智能装备有限公司"
-            className="mx-auto h-20 w-20 object-contain"
+            alt="上海镒洋流体技术有限公司"
+            className="mx-auto h-20 w-20 object-contain drop-shadow-sm"
           />
-          <h2 className="mt-3 text-2xl font-extrabold text-gray-900 dark:text-white">
-            华澄智能装备有限公司
+          <h2 className="mt-3 text-2xl font-bold tracking-tight text-foreground">
+            上海镒洋流体技术有限公司
           </h2>
-          <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
+          <p className="eyebrow mt-1.5">
             项目管理系统
           </p>
-          <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">
-            或者{' '}
-            <Link
-              href="/register"
-              className="font-medium text-primary hover:text-primary/80"
-            >
-              创建新账户
-            </Link>
-          </p>
         </div>
-        
-        <Card>
+
+        <Card className="shadow-lg">
           <CardHeader>
             <CardTitle>登录</CardTitle>
             <CardDescription>
-              输入姓名拼音和密码登录（如：chenmuzhi / 123456）
+              请输入公司分配的账号和密码
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -152,17 +154,17 @@ export default function LoginPage() {
               className="space-y-4"
             >
               <div className="space-y-2">
-                <Label htmlFor="email">登录账号（姓名拼音）</Label>
+                <Label htmlFor="email">登录账号（姓名 / 拼音 / 邮箱）</Label>
                 <Input
                   id="email"
                   type="text"
-                  placeholder="如：chenmuzhi"
+                  placeholder="姓名 / 拼音 / 邮箱"
                   autoComplete="username"
                   {...register('email')}
-                  className={errors.email ? 'border-red-500' : ''}
+                  className={errors.email ? 'border-destructive' : ''}
                 />
                 {errors.email && (
-                  <p className="text-sm text-red-500">{errors.email.message}</p>
+                  <p className="text-sm text-destructive">{errors.email.message}</p>
                 )}
               </div>
               
@@ -174,22 +176,24 @@ export default function LoginPage() {
                     type={showPassword ? 'text' : 'password'}
                     placeholder="••••••••"
                     {...register('password')}
-                    className={errors.password ? 'border-red-500' : ''}
+                    className={errors.password ? 'border-destructive' : ''}
                   />
                   <button
                     type="button"
+                    aria-label={showPassword ? '隐藏密码' : '显示密码'}
+                    title={showPassword ? '隐藏密码' : '显示密码'}
                     className="absolute inset-y-0 right-0 pr-3 flex items-center"
                     onClick={() => setShowPassword(!showPassword)}
                   >
                     {showPassword ? (
-                      <EyeOff className="h-4 w-4 text-gray-400" />
+                      <EyeOff className="h-4 w-4 text-muted-foreground" />
                     ) : (
-                      <Eye className="h-4 w-4 text-gray-400" />
+                      <Eye className="h-4 w-4 text-muted-foreground" />
                     )}
                   </button>
                 </div>
                 {errors.password && (
-                  <p className="text-sm text-red-500">{errors.password.message}</p>
+                  <p className="text-sm text-destructive">{errors.password.message}</p>
                 )}
               </div>
               
@@ -201,9 +205,9 @@ export default function LoginPage() {
                     type="checkbox"
                     checked={rememberMe}
                     onChange={(e) => setRememberMe(e.target.checked)}
-                    className="h-4 w-4 text-primary focus:ring-primary border-gray-300 rounded"
+                    className="h-4 w-4 text-primary focus:ring-primary border-input rounded"
                   />
-                  <label htmlFor="remember-me" className="ml-2 block text-sm text-gray-900 dark:text-gray-300">
+                  <label htmlFor="remember-me" className="ml-2 block text-sm text-foreground">
                     记住我
                   </label>
                 </div>
@@ -235,18 +239,10 @@ export default function LoginPage() {
             </form>
           </CardContent>
         </Card>
-        
-        <div className="text-center">
-          <p className="text-sm text-gray-600 dark:text-gray-400">
-            还没有账户？{' '}
-            <Link
-              href="/register"
-              className="font-medium text-primary hover:text-primary/80"
-            >
-              立即注册
-            </Link>
-          </p>
-        </div>
+
+        <p className="text-center text-xs text-muted-foreground">
+          © 2026 上海镒洋流体技术有限公司 · 项目管理系统 v1.6
+        </p>
       </div>
     </div>
   )

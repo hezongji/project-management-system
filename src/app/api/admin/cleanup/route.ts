@@ -154,7 +154,7 @@ async function cleanupUnusedExternalOrgs(tx: Prisma.TransactionClient): Promise<
 
 /** 孤儿文件记录：requirementId 为空（FileAccessLog 随 fileId FK 级联；磁盘文件另行运维清理） */
 async function cleanupOrphanFiles(tx: Prisma.TransactionClient): Promise<number> {
-  const result = await tx.file.deleteMany({ where: { requirementId: null } })
+  const result = await tx.file.deleteMany({ where: { requirementId: null, folderId: null } })
   return result.count
 }
 
