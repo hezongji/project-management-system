@@ -222,19 +222,10 @@ export async function visiblePurchaseRequestScope(
 ): Promise<Prisma.PurchaseRequestWhereInput> {
   if (!userId || role === 'ADMIN') return {}
   if (isPurchaseDept(await getUserDeptName(userId))) return {}
-  const grants = await prisma.purchaseScopeGrant.findMany({
-    where: { userId },
-    select: { scopeType: true, scopeId: true },
-  })
-  const grantReqIds = grants.filter((g) => g.scopeType === 'PURCHASE_REQUEST').map((g) => g.scopeId!)
-  const hasAll = grants.some((g) => g.scopeType === 'PURCHASE_ALL')
-  if (hasAll) return {}
+  // 单据级授权（PurchaseScopeGrant）未接线，2026-09-02 评测 fix-2 移除；
+  // 可见口径回落：ADMIN/采购部全量，其余=经手人（发起/处理）。
   return {
-    OR: [
-      { requesterId: userId },
-      { handlerId: userId },
-      ...(grantReqIds.length > 0 ? [{ id: { in: grantReqIds } }] : []),
-    ],
+    OR: [{ requesterId: userId }, { handlerId: userId }],
   }
 }
 
@@ -244,13 +235,7 @@ export async function visiblePurchaseOrderScope(
 ): Promise<Prisma.PurchaseOrderWhereInput> {
   if (!userId || role === 'ADMIN') return {}
   if (isPurchaseDept(await getUserDeptName(userId))) return {}
-  const grants = await prisma.purchaseScopeGrant.findMany({
-    where: { userId },
-    select: { scopeType: true, scopeId: true },
-  })
-  const grantOrderIds = grants.filter((g) => g.scopeType === 'PURCHASE_ORDER').map((g) => g.scopeId!)
-  const hasAll = grants.some((g) => g.scopeType === 'PURCHASE_ALL')
-  if (hasAll) return {}
+  // 单据级授权（PurchaseScopeGrant）未接线，2026-09-02 评测 fix-2 移除。
   return {
     OR: [
       { creatorId: userId },
@@ -259,7 +244,6 @@ export async function visiblePurchaseOrderScope(
       // ★ Step3：发布人链路——工程师发布清单后经 supplierRequest→request→requesterId
       // 可见对应订单进度（与 purchase-workflow.notifyOrderAdvanced 通知 requester 对齐）
       { supplierRequests: { some: { request: { requesterId: userId } } } },
-      ...(grantOrderIds.length > 0 ? [{ id: { in: grantOrderIds } }] : []),
     ],
   }
 }
@@ -274,18 +258,12 @@ export async function visibleSupplierRequestScope(
 ): Promise<Prisma.SupplierRequestWhereInput> {
   if (!userId || role === 'ADMIN') return {}
   if (isPurchaseDept(await getUserDeptName(userId))) return {}
-  const grants = await prisma.purchaseScopeGrant.findMany({
-    where: { userId },
-    select: { scopeType: true, scopeId: true },
-  })
-  if (grants.some((g) => g.scopeType === 'PURCHASE_ALL')) return {}
-  const grantReqIds = grants.filter((g) => g.scopeType === 'PURCHASE_REQUEST').map((g) => g.scopeId!)
+  // 单据级授权（PurchaseScopeGrant）未接线，2026-09-02 评测 fix-2 移除。
   return {
     OR: [
       { creatorId: userId },
       // 发布人链路：清单发布人可见由该清单分解出的采购任务（进度只读）
       { request: { requesterId: userId } },
-      ...(grantReqIds.length > 0 ? [{ request: { id: { in: grantReqIds } } }] : []),
     ],
   }
 }

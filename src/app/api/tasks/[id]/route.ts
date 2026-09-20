@@ -19,11 +19,13 @@ import {
   ok,
   ApiError,
   requireAuth,
+  rejectReadonly,
 } from '@/lib/api-helpers'
 import { requireCan, permsOf, invalidatePerms } from '@/lib/permission'
 import { visibleTaskFilter } from '@/lib/data-visibility'
 import { onTaskChanged, EngineError } from '@/lib/phase-engine'
 import { ensureTaskTodo } from '@/lib/todo-service'
+import { notifyTaskStatusChanged, notifyTaskAssigned } from '@/lib/notify/webhook'
 import type { Prisma } from '@prisma/client'
 
 export const dynamic = 'force-dynamic'
@@ -82,22 +84,48 @@ async function buildDetail(taskId: string, userId: string) {
 export const GET = apiHandler(async (request: NextRequest, context: RouteContext) => {
   const user = requireAuth(request)
   const { id } = await context.params
+
+  // 存在性判定优先于权限判定（fix-4③）：已删任务应 404 而非 403
+  // （权限引擎对不存在资源统一拒 403，若先判权会把「已删除」误报成「无权查看」）
+  const exists = await prisma.task.findUnique({ where: { id }, select: { id: true } })
+  if (!exists) throw ApiError.notFound('任务不存在')
+
   await requireCan(user.userId, 'view', { type: 'TASK', id })
   return ok(await buildDetail(id, user.userId))
 })
 
 // ───────────────────────────── PATCH：普通更新 ─────────────────────────────
 
+// 日期格式校验（20260908 修复 P1-2）：空串/null 视为「清空」；非法日期 400 而非 Prisma 500
+const dateStr = z
+  .string()
+  .refine((s) => s === '' || !Number.isNaN(new Date(s).getTime()), { message: '日期格式非法' })
+
 const patchSchema = z
   .object({
-    title: z.string().min(1).optional(),
-    description: z.string().nullable().optional(),
+    title: z.string().min(1).max(500, '任务标题不能超过 500 字').optional(),
+    description: z.string().max(20000, '任务描述不能超过 20000 字').nullable().optional(),
     status: z.enum(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE', 'CANCELLED']).optional(),
     priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'URGENT']).optional(),
     assigneeId: z.string().nullable().optional(),
-    dueDate: z.string().nullable().optional(),
+    dueDate: dateStr.nullable().optional(),
   })
-  .strict()
+
+/**
+ * PATCH 只读字段（fix-4②）：结构性/自动派生字段显式 400。
+ * status 不在列——本端点允许直接改（含 advance 语义的 startedAt/completedAt 自动化）；
+ * startedAt/completedAt 为 status 派生字段、revision 走修订 API、projectId/phaseId/
+ * creatorId 为结构性字段，均不可经此端点修改。
+ */
+const TASK_READONLY_FIELDS = [
+  'id',
+  'projectId',
+  'phaseId',
+  'creatorId',
+  'revision',
+  'startedAt',
+  'completedAt',
+] as const
 
 export const PATCH = apiHandler(async (request: NextRequest, context: RouteContext) => {
   const user = requireAuth(request)
@@ -105,10 +133,20 @@ export const PATCH = apiHandler(async (request: NextRequest, context: RouteConte
 
   await requireCan(user.userId, 'edit', { type: 'TASK', id })
 
-  const body = patchSchema.parse(await request.json())
+  const raw = await request.json().catch(() => {
+    throw ApiError.badRequest('请求体必须是 JSON')
+  })
+  rejectReadonly(raw, TASK_READONLY_FIELDS)
+  const body = patchSchema.parse(raw)
   if (Object.keys(body).length === 0) {
     throw ApiError.badRequest('请求体不能为空（可更新：title/description/status/priority/assigneeId/dueDate）')
   }
+
+  // P2-2 通知上下文：记录变更前后关键信息（供事务后 fire-and-forget 使用）
+  let oldStatus = ''
+  let oldAssigneeId: string | null = null
+  let projectName: string | undefined
+  let assigneeName: string | undefined
 
   const result = await prisma.$transaction(async (tx) => {
     const task = await tx.task.findUnique({
@@ -124,11 +162,14 @@ export const PATCH = apiHandler(async (request: NextRequest, context: RouteConte
       },
     })
     if (!task) throw new EngineError(404, '任务不存在', 'NOT_FOUND')
+    oldStatus = task.status
+    oldAssigneeId = task.assigneeId
 
     const project = await tx.project.findUnique({
       where: { id: task.projectId },
-      select: { isArchived: true },
+      select: { isArchived: true, name: true },
     })
+    projectName = project?.name
     if (project?.isArchived) {
       throw new EngineError(403, '项目已归档，任务只读', 'FORBIDDEN')
     }
@@ -136,9 +177,10 @@ export const PATCH = apiHandler(async (request: NextRequest, context: RouteConte
     if (body.assigneeId) {
       const target = await tx.user.findUnique({
         where: { id: body.assigneeId },
-        select: { id: true },
+        select: { id: true, name: true },
       })
       if (!target) throw new EngineError(400, `assigneeId 不存在：${body.assigneeId}`)
+      assigneeName = target.name
     }
 
     const data: Prisma.TaskUpdateInput = {}
@@ -173,6 +215,21 @@ export const PATCH = apiHandler(async (request: NextRequest, context: RouteConte
 
     const updated = await tx.task.update({ where: { id: task.id }, data })
 
+    // 审计（20260908 修复 W7-P2-2）：任务级写操作原先不落 ActivityLog，
+    // 排查「谁把任务改成 DONE」只能靠 Notification；此处补最小审计链
+    await tx.activityLog.create({
+      data: {
+        projectId: task.projectId,
+        userId: user.userId,
+        action: 'task.update',
+        detail: {
+          taskId: task.id,
+          title: updated.title,
+          changed: Object.keys(data),
+        } as unknown as Prisma.InputJsonValue,
+      },
+    })
+
     // assignee 变更 → TASK_ASSIGNED 通知 + 新 assignee 待办（§5 NotifType / §7.9）
     if (body.assigneeId !== undefined && body.assigneeId !== task.assigneeId && body.assigneeId) {
       await tx.notification.create({
@@ -196,6 +253,27 @@ export const PATCH = apiHandler(async (request: NextRequest, context: RouteConte
 
     return updated
   })
+
+  // P2-2 通知集成：状态变更 / 指派 → 企业微信/钉钉 webhook（fire-and-forget，失败绝不影响主流程）
+  if (body.status !== undefined && body.status !== oldStatus) {
+    void notifyTaskStatusChanged({
+      projectId: result.projectId,
+      projectName,
+      taskId: result.id,
+      taskTitle: result.title,
+      fromStatus: oldStatus,
+      toStatus: body.status,
+    }).catch(() => {})
+  }
+  if (body.assigneeId !== undefined && body.assigneeId !== oldAssigneeId && body.assigneeId) {
+    void notifyTaskAssigned({
+      projectId: result.projectId,
+      projectName,
+      taskId: result.id,
+      taskTitle: result.title,
+      assigneeName,
+    }).catch(() => {})
+  }
 
   // 任务状态/字段变更 → 阶段状态机联动（§7.5）
   const linkage = await onTaskChanged(id).catch(() => null)
@@ -244,6 +322,15 @@ export const DELETE = apiHandler(async (request: NextRequest, context: RouteCont
   // QA-B4c bug③：TASK 源待办 sourceId 无 FK，与任务删除同事务显式清理，防孤儿待办（点开 404）
   await prisma.$transaction([
     prisma.todoItem.deleteMany({ where: { sourceType: 'TASK', sourceId: id } }),
+    // 审计（20260908 修复 W7-P2-2）：任务删除补 ActivityLog（物理删除，不可恢复）
+    prisma.activityLog.create({
+      data: {
+        projectId: task.projectId,
+        userId: user.userId,
+        action: 'task.delete',
+        detail: { taskId: id } as unknown as Prisma.InputJsonValue,
+      },
+    }),
     prisma.task.delete({ where: { id } }),
   ])
   invalidatePerms()

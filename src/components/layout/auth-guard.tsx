@@ -27,7 +27,16 @@ export function AuthGuard({ children }: AuthGuardProps) {
     const token = typeof window !== 'undefined' ? localStorage.getItem('auth-token') : null
     const authed = useAuthStore.getState().isAuthenticated
     if (!token || !authed) {
-      router.replace('/login')
+      // 带 next 回跳参数（W1-I3：token 过期重登后回原页，如 /im）
+      const next = encodeURIComponent(window.location.pathname + window.location.search)
+      router.replace(`/login?next=${next}`)
+      return
+    }
+    // 强制改密（2026-09-02 评测 fix-1）：会话恢复路径同样拦截，
+    // 防止登录后直接输 URL 绕过 /change-password
+    const user = useAuthStore.getState().user
+    if (user?.mustChangePassword) {
+      router.replace('/change-password')
       return
     }
     setChecked(true)

@@ -13,20 +13,44 @@ class PrismaStore {
 
   async createConversation({ id, type = 'GROUP', name = null, projectId = null, createdBy = 'system', memberIds = [] }) {
     const unique = [...new Set([createdBy, ...memberIds])].filter(Boolean);
-    const conversation = await this.prisma.conversation.create({
-      data: {
-        ...(id ? { id } : {}),
-        type: type.toUpperCase(),
-        name,
-        projectId,
-        createdBy,
-        members: {
-          create: unique.map((uid) => ({ userId: uid, role: uid === createdBy ? 'OWNER' : 'MEMBER' })),
-        },
-      },
-      include: { members: true },
+    // fix-5 外键防护：写入前校验所有 userId 存在且 isActive（脏 id 整体拒绝，与主服务
+    // REST 建群「部分成员不存在或已离职」400 语义一致），避免 ConversationMember_user FK
+    // 违规（P2003）裸抛到 socket ack / 日志。
+    const activeUsers = await this.prisma.user.findMany({
+      where: { id: { in: unique }, isActive: true },
+      select: { id: true },
     });
-    return conversation;
+    const activeSet = new Set(activeUsers.map((u) => u.id));
+    const missing = unique.filter((uid) => !activeSet.has(uid));
+    if (missing.length > 0) {
+      const err = new Error(`部分成员不存在或已离职: ${missing.join(', ')}`);
+      err.code = 'CONV_MEMBER_INVALID';
+      throw err;
+    }
+    try {
+      const conversation = await this.prisma.conversation.create({
+        data: {
+          ...(id ? { id } : {}),
+          type: type.toUpperCase(),
+          name,
+          projectId,
+          createdBy,
+          members: {
+            create: unique.map((uid) => ({ userId: uid, role: uid === createdBy ? 'OWNER' : 'MEMBER' })),
+          },
+        },
+        include: { members: true },
+      });
+      return conversation;
+    } catch (e) {
+      // 校验与写入之间的停用/删除窗口仍可能触发 P2003 → 转成明确错误（fix-5）
+      if (e && (e.code === 'P2003' || (e.name === 'PrismaClientKnownRequestError' && e.code === 'P2003'))) {
+        const err = new Error('部分成员不存在或已离职，请刷新成员列表后重试');
+        err.code = 'CONV_MEMBER_INVALID';
+        throw err;
+      }
+      throw e;
+    }
   }
 
   async getConversation(id) {
@@ -117,6 +141,37 @@ class PrismaStore {
     });
     return true;
   }
+
+  /**
+   * 20260908 生产审计修复 P1-3：握手时校验账户状态与令牌版本。
+   * 用原生 SQL，避免依赖 im-server 独立生成的 Prisma Client 是否已含 User.tokenVersion。
+   * 返回 null 表示账户不存在。
+   */
+  async getUserAuthState(userId) {
+    if (this.hasTokenVersion) {
+      const rows = await this.prisma.$queryRawUnsafe(
+        'SELECT "isActive", COALESCE("tokenVersion", 0)::int AS "tokenVersion", "mustChangePassword" FROM "User" WHERE id = $1',
+        userId
+      );
+      if (!rows || rows.length === 0) return null;
+      return {
+        isActive: rows[0].isActive === true,
+        tokenVersion: Number(rows[0].tokenVersion ?? 0),
+        mustChangePassword: rows[0].mustChangePassword === true,
+      };
+    }
+    // 迁移尚未执行（User.tokenVersion 列不存在）：退化为只校验账户是否停用
+    const rows = await this.prisma.$queryRawUnsafe(
+      'SELECT "isActive", "mustChangePassword" FROM "User" WHERE id = $1',
+      userId
+    );
+    if (!rows || rows.length === 0) return null;
+    return {
+      isActive: rows[0].isActive === true,
+      tokenVersion: 0,
+      mustChangePassword: rows[0].mustChangePassword === true,
+    };
+  }
 }
 
 async function createPrismaStore(config) {
@@ -136,7 +191,13 @@ async function createPrismaStore(config) {
     await prisma.$disconnect();
     throw new Error(`IM 表缺失（${n}/3）。请先在主 schema 建表，或独立部署时运行 npm run prisma:push`);
   }
-  return new PrismaStore(prisma);
+  // 20260908 生产审计修复 P1-3：探测 User.tokenVersion 是否已由主服务迁移建列
+  const colRows = await prisma.$queryRawUnsafe(
+    "SELECT count(*)::int AS n FROM information_schema.columns WHERE table_name='User' AND column_name='tokenVersion'"
+  );
+  const store = new PrismaStore(prisma);
+  store.hasTokenVersion = Number(colRows?.[0]?.n ?? 0) > 0;
+  return store;
 }
 
 module.exports = { PrismaStore, createPrismaStore };

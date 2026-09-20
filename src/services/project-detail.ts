@@ -9,7 +9,7 @@ import { ApiError } from './api'
 import type { ProjectTreeData, ArchiveBlocker } from '@/types/project-tree'
 
 export interface PhasePatchBody {
-  status?: 'NOT_STARTED' | 'IN_PROGRESS' | 'DONE' | 'PAUSED'
+  status?: 'NOT_STARTED' | 'IN_PROGRESS' | 'DONE' | 'PAUSED' | 'SKIPPED'
   ownerId?: string | null
   plannedStart?: string | null
   plannedEnd?: string | null
@@ -31,7 +31,7 @@ export class ProjectDetailService {
     return ApiService.get<unknown>(`/projects/${id}`)
   }
 
-  /** PATCH /api/projects/:id —— 基本信息维护 */
+  /** PATCH /api/projects/:id —— 基本信息维护（20260920 起含 status/priority，状态由操作人自由设定） */
   static patchProject(
     id: string,
     body: Partial<{
@@ -43,6 +43,8 @@ export class ProjectDetailService {
       signedAt: string | null
       plannedStart: string | null
       plannedEnd: string | null
+      priority: 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT'
+      status: 'ACTIVE' | 'ON_HOLD' | 'COMPLETED' | 'CANCELLED'
     }>,
   ) {
     return ApiService.patch<unknown>(`/projects/${id}`, body)

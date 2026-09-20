@@ -113,9 +113,9 @@ afterAll(async () => {
 // ───────────────────────── A. 项目编号生成（§7.4）─────────────────────────
 
 describe('A. 项目编号生成 nextProjectCode', () => {
-  test('A1 省略 code 时按当年最大流水+1 自动生成（DEMO+年后两位+3位流水）', async () => {
+  test('A1 省略 code 时按当年最大流水+1 自动生成（YYGC+年后两位+3位流水）', async () => {
     const yy = String(new Date().getFullYear()).slice(-2)
-    const prefix = `DEMO${yy}`
+    const prefix = `YYGC${yy}`
     const existing = await prisma.project.findMany({
       where: { code: { startsWith: prefix } },
       select: { code: true },
@@ -130,16 +130,16 @@ describe('A. 项目编号生成 nextProjectCode', () => {
     expect(parseInt(code.slice(prefix.length), 10)).toBe(max + 1)
   })
 
-  test('A2 跨年重置：signedAt=2024 → DEMO24 段取当年最大（24032）+1 = DEMO24033', async () => {
+  test('A2 跨年重置：signedAt=2024 → YYGC24 段取当年最大（24032）+1 = YYGC24033', async () => {
     const code = await nextProjectCode(prisma, new Date('2024-06-01'))
-    expect(code).toBe('DEMO24033') // 真库 2024 段最大编号为 DEMO24032（含作废 24024/24029）
+    expect(code).toBe('YYGC24033') // 真库 2024 段最大编号为 YYGC24032（含作废 24024/24029）
   })
 
   test('A3 作废编号不复用：CANCELLED 项目计入最大流水，不覆盖不跳回', async () => {
-    // 自建一条 CANCELLED 项目占据 2024 段新最大编号 DEMO24050
+    // 自建一条 CANCELLED 项目占据 2024 段新最大编号 YYGC24050
     const dead = await prisma.project.create({
       data: {
-        code: 'DEMO24050',
+        code: 'YYGC24050',
         name: 'P1-1 测试-作废编号占位',
         status: 'CANCELLED',
         createdBy: adminId,
@@ -148,7 +148,7 @@ describe('A. 项目编号生成 nextProjectCode', () => {
     createdProjectIds.push(dead.id)
     try {
       const code = await nextProjectCode(prisma, new Date('2024-12-31'))
-      expect(code).toBe('DEMO24051') // 24050 虽为 CANCELLED，仍计入 → 生成 24051
+      expect(code).toBe('YYGC24051') // 24050 虽为 CANCELLED，仍计入 → 生成 24051
     } finally {
       // 立即释放，避免影响 A2（A2 先跑）与后续断言
       const idx = createdProjectIds.indexOf(dead.id)
@@ -159,15 +159,15 @@ describe('A. 项目编号生成 nextProjectCode', () => {
 
   test('A4 显式传入合法 code 被采用；重复 code 报 409', async () => {
     const result = await instantiateProject(pmWangjianId, {
-      code: 'DEMO98001',
+      code: 'YYGC98001',
       name: 'P1-1 测试-显式编号',
       customerId,
     })
     createdProjectIds.push(result.project.id)
-    expect(result.project.code).toBe('DEMO98001')
+    expect(result.project.code).toBe('YYGC98001')
 
     await expect(
-      instantiateProject(pmWangjianId, { code: 'DEMO98001', name: 'P1-1 测试-重复编号' }),
+      instantiateProject(pmWangjianId, { code: 'YYGC98001', name: 'P1-1 测试-重复编号' }),
     ).rejects.toMatchObject({ status: 409 })
   })
 })
@@ -196,7 +196,7 @@ describe('B. instantiateProject 五动作（默认 20 步模板）', () => {
 
   test('B1 动作①：Project 字段正确（编号/模板/客户/创建者/计划日期）', () => {
     expect(result.project.name).toBe('P1-1 测试-食品三期产线电气总包')
-    expect(result.project.code).toMatch(/^DEMO26\d{3,}$/) // 签约 2026 → 自动编号
+    expect(result.project.code).toMatch(/^YYGC26\d{3,}$/) // 签约 2026 → 自动编号
     expect(result.project.templateId).toBe(tpl20Id)
     expect(result.project.customerId).toBe(customerId)
     expect(result.project.contractNo).toBe('SHYYHT0905')
@@ -427,7 +427,7 @@ describe('D. 事务回滚：任一失败全回滚（库中无残留）', () => {
     const beforePhase = await prisma.phase.count()
     await expect(
       instantiateProject(pmWangjianId, {
-        code: 'DEMO98002',
+        code: 'YYGC98002',
         name: 'P1-1 测试-回滚-非法成员',
         members: [{ userId: 'nonexistent-user-id', role: 'MEMBER' }],
       }),
@@ -435,7 +435,7 @@ describe('D. 事务回滚：任一失败全回滚（库中无残留）', () => {
     expect(await prisma.project.count()).toBe(beforeProject)
     expect(await prisma.conversation.count()).toBe(beforeConv)
     expect(await prisma.phase.count()).toBe(beforePhase)
-    expect(await prisma.project.findUnique({ where: { code: 'DEMO98002' } })).toBeNull()
+    expect(await prisma.project.findUnique({ where: { code: 'YYGC98002' } })).toBeNull()
   })
 
   test('D3 非法 templateId → EngineError 400', async () => {

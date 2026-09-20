@@ -88,6 +88,10 @@ export const POST = apiHandler<Ctx>(async (request: NextRequest, { params }) => 
   }
   if (order.status === 'DRAFT') throw ApiError.badRequest('草稿订单不能登记到货，请先下单')
   if (order.status === 'CANCELLED') throw ApiError.badRequest('已取消订单不能登记到货')
+  // ★ 20260908 生产审计 P1-4：已完成订单拒绝继续登记到货
+  if (order.status === 'COMPLETED') {
+    throw ApiError.badRequest('订单已完成，不能继续登记到货')
+  }
 
   // 校验明细归属
   const orderItems = await prisma.purchaseOrderItem.findMany({
@@ -103,6 +107,40 @@ export const POST = apiHandler<Ctx>(async (request: NextRequest, { params }) => 
 
   const notifyOwnerAndReturn = await prisma.$transaction(
     async (tx: Prisma.TransactionClient) => {
+      // ★ 20260908 生产审计 P1-4：到货上限校验必须与回写原子。
+      // 原先 arrivedQty 只校验非负、且校验在事务外读快照，并发/连续登记可把
+      // receivedQty 累加到超过订单量（实测 percent=20120）。
+      // 这里对订单行加 FOR UPDATE 串行化同订单到货，再基于最新数据校验上限。
+      await tx.$queryRaw`SELECT id FROM "PurchaseOrder" WHERE id = ${order.id} FOR UPDATE`
+      const freshOrder = await tx.purchaseOrder.findUnique({
+        where: { id: order.id },
+        select: { status: true },
+      })
+      if (!freshOrder) throw ApiError.notFound('采购订单不存在')
+      if (freshOrder.status === 'COMPLETED') {
+        throw ApiError.badRequest('订单已完成，不能继续登记到货')
+      }
+      const checkItems = await tx.purchaseOrderItem.findMany({
+        where: { orderId: order.id },
+        select: { id: true, name: true, quantity: true, receivedQty: true },
+      })
+      const checkMap = new Map(checkItems.map((it) => [it.id, it]))
+      // 同一明细多次出现时先合并数量再校验
+      const planned = new Map<string, number>()
+      for (const ai of body.items) {
+        planned.set(ai.orderItemId, (planned.get(ai.orderItemId) ?? 0) + ai.arrivedQty)
+      }
+      for (const [itemId, addQty] of Array.from(planned.entries())) {
+        const it = checkMap.get(itemId)
+        if (!it) throw ApiError.badRequest(`订单明细 ${itemId} 不属于该订单`)
+        const remain = Number(it.quantity) - Number(it.receivedQty)
+        if (addQty > remain) {
+          throw ApiError.badRequest(
+            `明细「${it.name}」本次到货 ${addQty} 超出剩余可到货数量 ${remain}（订单量 ${Number(it.quantity)}，已到 ${Number(it.receivedQty)}）`,
+          )
+        }
+      }
+
       // 批次号默认 {orderCode}-{seq}（统一走 purchase-codes：序号不回退不复用，手动改号后仍递增）
       const batchNo =
         body.batchNo?.trim() ||

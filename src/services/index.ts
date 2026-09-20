@@ -14,12 +14,24 @@ export class AuthService {
     return ApiService.get<User>('/auth/me')
   }
 
+  /**
+   * 首登/重置后强制改密（2026-09-02 评测 fix-1：后端已新增 /auth/change-password）
+   *
+   * 20260908 生产审计修复 P1-3：改密会使 tokenVersion 自增（吊销全部旧令牌），
+   * 服务端返回新 token，客户端必须替换本地 auth-token，否则改密即被踢下线。
+   */
+  static async changePassword(oldPassword: string, newPassword: string) {
+    return ApiService.post<{ changed: boolean; token?: string }>('/auth/change-password', {
+      oldPassword,
+      newPassword,
+    })
+  }
+
   // ── P1-5 清理：以下方法均无对应后端，已移除 ──
   // forgotPassword → 后端无 /auth/forgot-password（页面改为「请联系管理员重置」）
   // resetPassword → 后端无 /auth/reset-password（改用 AdminService.resetUserPassword）
   // verifyEmail → 后端无 /auth/verify-email
   // updateProfile → 后端无 /auth/profile
-  // changePassword → 后端无 /auth/change-password
 }
 
 export class ProjectService {

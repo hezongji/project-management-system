@@ -28,11 +28,12 @@ import {
   UserPlus,
   UserMinus,
   ClipboardList,
-  ShieldCheck,
   BarChart3,
   ShoppingCart,
   Sparkles,
   Trash2,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'
@@ -41,6 +42,13 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import {
   Dialog,
   DialogContent,
@@ -52,11 +60,12 @@ import {
 import { useToast } from '@/components/ui/use-toast'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { PhaseTree } from '@/components/projects/phase-tree'
+import { useIsMobile } from '@/hooks/use-is-mobile'
+import { MobileProjectDetail } from '@/components/mobile/project-detail'
 import { ProgressRing } from '@/components/projects/progress-ring'
 import { ImAvatar } from '@/components/im/message-bubble'
 import { MemberPicker, type PickerMember } from '@/components/im/member-picker'
 import { DeliverableBoard } from '@/components/projects/deliverable-board'
-import { PermissionMatrixDialog } from '@/components/projects/permission-matrix'
 import { ExpenseClaimCard } from '@/components/expense/expense-claim-card'
 import { ApiService } from '@/services/api'
 import { ProjectDetailService, ArchiveBlockedError } from '@/services/project-detail'
@@ -127,10 +136,55 @@ function LegacyProjectCard({ project }: { project: TreeProject }) {
   )
 }
 
+/**
+ * 板块排序控件（20260921）：悬浮在板块上沿右侧的上移/下移按钮。
+ * 顺序按「人 + 项目」存 localStorage，完全由操作人员自由调整。
+ */
+function SectionMoveChip({
+  title,
+  index,
+  total,
+  onMove,
+}: {
+  title: string
+  index: number
+  total: number
+  onMove: (dir: -1 | 1) => void
+}) {
+  return (
+    <div
+      className="absolute -top-3 right-3 z-20 flex items-center gap-0.5 rounded-full border bg-background/95 px-1 py-0.5 shadow-sm"
+      title={`调整「${title}」板块顺序`}
+    >
+      <Button
+        variant="ghost"
+        size="sm"
+        className="h-5 w-5 p-0 text-muted-foreground hover:text-foreground"
+        disabled={index <= 0}
+        onClick={() => onMove(-1)}
+        title={`上移「${title}」`}
+      >
+        <ChevronUp className="h-3 w-3" />
+      </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="h-5 w-5 p-0 text-muted-foreground hover:text-foreground"
+        disabled={index >= total - 1}
+        onClick={() => onMove(1)}
+        title={`下移「${title}」`}
+      >
+        <ChevronDown className="h-3 w-3" />
+      </Button>
+    </div>
+  )
+}
+
 export default function ProjectDetailPage() {
   const params = useParams<{ id: string }>()
   const projectId = params.id
   const router = useRouter()
+  const isMobile = useIsMobile()
   const { toast } = useToast()
   const queryClient = useQueryClient()
 
@@ -153,14 +207,34 @@ export default function ProjectDetailPage() {
   const [archiving, setArchiving] = React.useState(false)
   const [blockers, setBlockers] = React.useState<ArchiveBlocker[] | null>(null)
 
+  // ── 项目状态直改（20260920：状态由操作人自由选择，无流转限制）──
+  const [statusChanging, setStatusChanging] = React.useState(false)
+  const changeStatus = async (status: string) => {
+    if (!tree || status === tree.project.status) return
+    setStatusChanging(true)
+    try {
+      await ProjectDetailService.patchProject(projectId, {
+        status: status as 'ACTIVE' | 'ON_HOLD' | 'COMPLETED' | 'CANCELLED',
+      })
+      toast({ description: `项目状态已更新为「${STATUS_TEXT[status] ?? status}」` })
+      queryClient.invalidateQueries({ queryKey: ['project', projectId, 'tree'] })
+    } catch (e) {
+      toast({
+        title: '状态更新失败',
+        description: e instanceof Error ? e.message : String(e),
+        variant: 'destructive',
+      })
+    } finally {
+      setStatusChanging(false)
+    }
+  }
+
   // ── 成员管理（P0-8）──
   const [memberPickerOpen, setMemberPickerOpen] = React.useState(false)
   const [boardOpen, setBoardOpen] = React.useState(false)
   const [addingMember, setAddingMember] = React.useState(false)
   const [removingId, setRemovingId] = React.useState<string | null>(null)
 
-  // ── 权限矩阵（P1-2）──
-  const [permOpen, setPermOpen] = React.useState(false)
   const [viewOpen, setViewOpen] = React.useState(false)
   // ── 删除项目（删除工程第 2 棒：仅 ADMIN / OWNER，二次确认 + 级联影响告知）──
   const [deleteOpen, setDeleteOpen] = React.useState(false)
@@ -193,6 +267,58 @@ export default function ProjectDetailPage() {
       ).then((r) => r.data),
     staleTime: 5 * 60 * 1000,
   })
+  // ── 板块排序（20260921：页内所有内容板块支持上移/下移，顺序按人+项目存 localStorage）──
+  const SECTION_IDS = ['info', 'purchase', 'expense', 'members', 'files', 'phases'] as const
+  type SectionId = (typeof SECTION_IDS)[number]
+  const SECTION_TITLES: Record<SectionId, string> = {
+    info: '项目信息',
+    purchase: '采购',
+    expense: '费用报销',
+    members: '项目成员',
+    files: '项目文件',
+    phases: '流程阶段',
+  }
+  const sectionStorageKey = `pm:section-order:${me?.id ?? 'anon'}:${projectId}`
+  const [savedOrder, setSavedOrder] = React.useState<string[] | null>(null)
+  React.useEffect(() => {
+    setSavedOrder(null)
+    try {
+      const raw = localStorage.getItem(sectionStorageKey)
+      if (raw) setSavedOrder(JSON.parse(raw))
+    } catch {
+      /* 顺序数据损坏/不可用时按默认顺序展示，不报错 */
+    }
+  }, [sectionStorageKey])
+  // 有效顺序：本地已存顺序（过滤非法/未知项）+ 新增板块按默认位置补在末尾
+  const effectiveOrder: SectionId[] = React.useMemo(() => {
+    const known = new Set<string>(SECTION_IDS)
+    const fromSaved = (savedOrder ?? []).filter((id): id is SectionId => known.has(id))
+    const missing = SECTION_IDS.filter((id) => !fromSaved.includes(id))
+    return [...fromSaved, ...missing]
+  }, [savedOrder])
+  const sectionIndex = (id: SectionId) => effectiveOrder.indexOf(id)
+  const moveSection = (id: SectionId, dir: -1 | 1) => {
+    const idx = sectionIndex(id)
+    const target = idx + dir
+    if (idx < 0 || target < 0 || target >= effectiveOrder.length) return
+    const next = [...effectiveOrder]
+    ;[next[idx], next[target]] = [next[target], next[idx]]
+    setSavedOrder(next)
+    try {
+      localStorage.setItem(sectionStorageKey, JSON.stringify(next))
+    } catch {
+      /* 存储不可用时仅本次会话生效，不报错 */
+    }
+  }
+  const sectionChip = (id: SectionId) => (
+    <SectionMoveChip
+      title={SECTION_TITLES[id]}
+      index={sectionIndex(id)}
+      total={effectiveOrder.length}
+      onMove={(d) => moveSection(id, d)}
+    />
+  )
+
   const [fileReqDeleting, setFileReqDeleting] = React.useState<FileRequirementItem | null>(null)
   const [fileReqDeleteBusy, setFileReqDeleteBusy] = React.useState(false)
   const doDeleteFileReq = async () => {
@@ -202,7 +328,15 @@ export default function ProjectDetailPage() {
       await ApiService.delete(`/file-requirements/${fileReqDeleting.id}`)
       toast({ description: `文件条目「${fileReqDeleting.name}」已删除` })
       setFileReqDeleting(null)
-      queryClient.invalidateQueries({ queryKey: ['project-files', projectId] })
+      // 条目副芘2（同步修复）：删除后同步失效其他持有文件条目数据的缓存，
+      // 避免files 页/工作台仍是已删条目
+      void Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['project-files', projectId] }),
+        queryClient.invalidateQueries({ queryKey: ['file-requirements'] }),
+        queryClient.invalidateQueries({ queryKey: ['my-deliverables'] }),
+        queryClient.invalidateQueries({ queryKey: ['deliverable-board'] }),
+        queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] }),
+      ])
     } catch (e) {
       toast({
         title: '删除失败',
@@ -260,6 +394,7 @@ export default function ProjectDetailPage() {
       await ApiService.post(`/projects/${projectId}/members`, { userIds })
       toast({ description: `已添加 ${userIds.length} 名成员` })
       queryClient.invalidateQueries({ queryKey: ['project', projectId, 'tree'] })
+      setMemberPickerOpen(false) // 添加成功即关弹窗
     } catch (e) {
       toast({
         variant: 'destructive',
@@ -373,9 +508,46 @@ export default function ProjectDetailPage() {
   const canDeleteProject = project.myRole === 'ADMIN' || project.myRole === 'OWNER'
 
   return (
-    <div className="w-full space-y-6 p-4 md:p-6">
+    <>
+      {isMobile ? (
+        <MobileProjectDetail
+          project={project}
+          fileSummary={fileSummary}
+          isLegacy={isLegacy}
+          members={members}
+          phasesCount={tree.phases.length}
+          projectFiles={projectFiles}
+          me={me}
+          actions={{
+            edit: project.can.edit ? openEdit : null,
+            view: () => setViewOpen(true),
+            ai: runAiSummary,
+            aiBusy,
+            archive: project.can.archive ? doArchive : null,
+            archiving,
+            deleteProject: canDeleteProject ? () => setDeleteOpen(true) : null,
+            board: project.can.edit ? () => setBoardOpen(true) : null,
+            addMember: project.can.edit ? () => setMemberPickerOpen(true) : null,
+            removeMember: handleRemoveMember,
+            removingId,
+            deleteFileReq: (f) => setFileReqDeleting(f),
+            goFiles: (requirementId) =>
+              router.push(`/files?projectId=${projectId}&requirementId=${requirementId}`),
+          }}
+          extraCards={
+            <>
+              <PurchaseSummaryCard projectId={params.id} />
+              <ExpenseClaimCard projectId={params.id} myRole={project.myRole} me={me} />
+            </>
+          }
+          legacyCard={<LegacyProjectCard project={project} />}
+        />
+      ) : (
+    <div className="flex w-full flex-col gap-6 p-4 md:p-6">
       {/* ── 项目头卡 ── */}
-      <Card>
+      <div className="relative" style={{ order: sectionIndex('info') }}>
+        {sectionChip('info')}
+        <Card>
         <CardContent className="space-y-4 p-5">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="min-w-0 space-y-2">
@@ -390,12 +562,37 @@ export default function ProjectDetailPage() {
                   项目
                 </Button>
                 <span className="font-mono">{project.code}</span>
-                <Badge
-                  variant="secondary"
-                  className={STATUS_BADGE[project.status] ?? ''}
-                >
-                  {STATUS_TEXT[project.status] ?? project.status}
-                </Badge>
+                {/* 20260920：状态由操作人自由选择（有编辑权限时为下拉，无权限时仅展示） */}
+                {project.can.edit ? (
+                  <Select
+                    value={project.status}
+                    onValueChange={(v) => void changeStatus(v)}
+                    disabled={statusChanging}
+                  >
+                    <SelectTrigger
+                      className={cn(
+                        'h-7 w-auto gap-1 border-0 px-2 text-xs shadow-none focus:ring-0',
+                        STATUS_BADGE[project.status] ?? '',
+                      )}
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {Object.entries(STATUS_TEXT).map(([k, t]) => (
+                        <SelectItem key={k} value={k}>
+                          {t}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <Badge
+                    variant="secondary"
+                    className={STATUS_BADGE[project.status] ?? ''}
+                  >
+                    {STATUS_TEXT[project.status] ?? project.status}
+                  </Badge>
+                )}
                 {project.myRole && (
                   <Badge variant="outline" className="text-xs">
                     我的角色：{project.myRole === 'ADMIN' ? '系统管理员' : project.myRole}
@@ -458,12 +655,6 @@ export default function ProjectDetailPage() {
                   <Button variant="outline" size="sm" onClick={openEdit}>
                     <Pencil className="mr-1 h-3.5 w-3.5" />
                     编辑
-                  </Button>
-                )}
-                {project.can.edit && (
-                  <Button variant="outline" size="sm" onClick={() => setPermOpen(true)}>
-                    <ShieldCheck className="mr-1 h-3.5 w-3.5" />
-                    权限
                   </Button>
                 )}
                 <Button variant="outline" size="sm" onClick={() => setViewOpen(true)}>
@@ -535,15 +726,24 @@ export default function ProjectDetailPage() {
           )}
         </CardContent>
       </Card>
+      </div>
 
       {/* ── 采购概览卡片（2026-08-22 采购模块 Step 3）── */}
-      <PurchaseSummaryCard projectId={params.id} />
+      <div className="relative" style={{ order: sectionIndex('purchase') }}>
+        {sectionChip('purchase')}
+        <PurchaseSummaryCard projectId={params.id} />
+      </div>
 
       {/* ── 费用报销卡片（F3-R2：报销单+明细+审批流）── */}
-      <ExpenseClaimCard projectId={params.id} myRole={project.myRole} me={me} />
+      <div className="relative" style={{ order: sectionIndex('expense') }}>
+        {sectionChip('expense')}
+        <ExpenseClaimCard projectId={params.id} myRole={project.myRole} me={me} />
+      </div>
 
       {/* ── 项目成员卡片区（P0-8）── */}
-      <Card>
+      <div className="relative" style={{ order: sectionIndex('members') }}>
+        {sectionChip('members')}
+        <Card>
         <CardContent className="p-5">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="flex items-center gap-2 text-base font-semibold">
@@ -609,12 +809,18 @@ export default function ProjectDetailPage() {
           )}
         </CardContent>
       </Card>
+      </div>
 
       {/* ── 阶段根树（§8.2① PhaseTree 契约组件）；历史台账项目改渲染档案卡 ── */}
       {isLegacy ? (
-        <LegacyProjectCard project={project} />
+        <div className="relative" style={{ order: sectionIndex('phases') }}>
+          {sectionChip('phases')}
+          <LegacyProjectCard project={project} />
+        </div>
       ) : (
-        <div className="space-y-2">
+        <>
+      <div className="relative space-y-2" style={{ order: sectionIndex('files') }}>
+        {sectionChip('files')}
           {/* 项目文件（条目 + 状态） */}
           <h2 className="flex items-center gap-2 text-base font-semibold">
             项目文件
@@ -693,7 +899,10 @@ export default function ProjectDetailPage() {
               })}
             </div>
           )}
+      </div>
 
+      <div className="relative space-y-2" style={{ order: sectionIndex('phases') }}>
+        {sectionChip('phases')}
           <h2 className="flex items-center gap-2 text-base font-semibold">
             流程阶段
             <Badge variant="secondary" className="font-normal">
@@ -701,10 +910,13 @@ export default function ProjectDetailPage() {
             </Badge>
           </h2>
           <PhaseTree projectId={projectId} />
-        </div>
+      </div>
+        </>
+      )}
+    </div>
       )}
 
-      {/* ── 编辑弹窗 ── */}
+      {/* ── 编辑弹窗（桌面/移动共用，Portal 渲染） ── */}
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
@@ -817,14 +1029,6 @@ export default function ProjectDetailPage() {
         onOpenChange={setBoardOpen}
       />
 
-      {/* ── 权限矩阵弹窗（P1-2）── */}
-      <PermissionMatrixDialog
-        projectId={projectId}
-        projectCode={project.code}
-        open={permOpen}
-        onOpenChange={setPermOpen}
-      />
-
       {/* ── AI 汇总弹窗（S4）── */}
       <Dialog open={aiOpen} onOpenChange={setAiOpen}>
         <DialogContent className="max-h-[80vh] max-w-xl overflow-y-auto">
@@ -897,7 +1101,7 @@ export default function ProjectDetailPage() {
           </div>
         </DialogContent>
       </Dialog>
-    </div>
+    </>
   )
 }
 

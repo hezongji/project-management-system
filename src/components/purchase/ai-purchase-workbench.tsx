@@ -13,12 +13,11 @@
 import * as React from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
-  Dialog,
-  DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { ResponsiveDialog, ResponsiveDialogContent } from '@/components/mobile/responsive-dialog'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
@@ -55,6 +54,7 @@ interface WbRow {
   unit: string
   quantity: string
   brand: string
+  unitPrice: string // 单价（元）（★ 2026-08-25 补：Excel 单价列直接填充，供成本核算）
   remark: string
 }
 
@@ -66,6 +66,7 @@ interface AiParsedItem {
   param?: string
   quantity?: number
   unit?: string
+  price?: number | null
   remark?: string
 }
 
@@ -80,7 +81,7 @@ const normBrand = (b: string) => {
   return !t || GENERIC_BRANDS.has(t) ? '待分配' : t
 }
 
-const EMPTY_ROW: WbRow = { name: '', spec: '', param: '', unit: '件', quantity: '1', brand: '', remark: '' }
+const EMPTY_ROW: WbRow = { name: '', spec: '', param: '', unit: '件', quantity: '1', brand: '', unitPrice: '', remark: '' }
 
 export interface AiWorkbenchProps {
   open: boolean
@@ -169,7 +170,8 @@ export function AiPurchaseWorkbench({ open, onOpenChange, projectId, projectName
         .map((r) => r.map((c) => String(c ?? '').trim()))
         .filter((r) => r.some((c) => c !== ''))
       if (matrix.length === 0) throw new Error('表格内容为空')
-      if (matrix.length > 200) matrix.splice(200)
+      // ★ 2026-08-25 夜间：上限 200→400（后端标准表头已改确定性直读，无 AI 成本；乱表 AI 兜底仍限 200）
+      if (matrix.length > 400) matrix.splice(400)
 
       const res = await ApiService.post<{
         items: AiParsedItem[]
@@ -178,7 +180,7 @@ export function AiPurchaseWorkbench({ open, onOpenChange, projectId, projectName
       }>(
         '/ai/decompose-purchase',
         { mode: 'excel', rows: matrix },
-        { timeout: 240_000 },
+        { timeout: 290_000 },
       )
       const items = res.data?.items ?? []
       if (items.length === 0) {
@@ -192,6 +194,7 @@ export function AiPurchaseWorkbench({ open, onOpenChange, projectId, projectName
         unit: it.unit || '件',
         quantity: String(it.quantity ?? 1),
         brand: it.brand ?? '',
+        unitPrice: it.price != null ? String(it.price) : '',
         remark: it.remark ?? '',
       }))
       setRows(parsed)
@@ -305,6 +308,7 @@ export function AiPurchaseWorkbench({ open, onOpenChange, projectId, projectName
             quantity: Number(r.quantity),
             brand: r.brand.trim() || null,
             remark: r.remark.trim() || null,
+            unitPrice: r.unitPrice && Number(r.unitPrice) >= 0 ? Number(r.unitPrice) : null,
             supplierId: brandSupplier[normBrand(r.brand)] || null,
           })),
         },
@@ -333,8 +337,8 @@ export function AiPurchaseWorkbench({ open, onOpenChange, projectId, projectName
   const stepIdx = stepTitles.findIndex((s) => s.key === step)
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92vh] max-w-5xl overflow-y-auto">
+    <ResponsiveDialog open={open} onOpenChange={onOpenChange}>
+      <ResponsiveDialogContent className="max-h-[92vh] max-w-5xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Sparkles className="h-5 w-5 text-primary" /> AI 采购工作台
@@ -414,7 +418,7 @@ export function AiPurchaseWorkbench({ open, onOpenChange, projectId, projectName
               )}
             </div>
             <p className="text-center text-[11px] text-muted-foreground">
-              AI 将输出标准字段：序号 / 名称 / 型号 / 参数 / 单位 / 数量 / 品牌 / 备注，并自动按品牌归纳；
+              AI 将输出标准字段：序号 / 名称 / 型号 / 参数 / 单位 / 数量 / 品牌 / 单价 / 备注，并自动按品牌归纳；
               未填品牌的材料归入「待分配」组
             </p>
             <div className="text-center">
@@ -454,6 +458,7 @@ export function AiPurchaseWorkbench({ open, onOpenChange, projectId, projectName
                     <th className="w-16 px-2 py-1.5 font-medium">单位</th>
                     <th className="w-16 px-2 py-1.5 font-medium">数量 *</th>
                     <th className="px-2 py-1.5 font-medium">品牌</th>
+                    <th className="w-20 px-2 py-1.5 font-medium">单价(元)</th>
                     <th className="px-2 py-1.5 font-medium">备注</th>
                     <th className="w-8 px-2 py-1.5" />
                   </tr>
@@ -479,6 +484,17 @@ export function AiPurchaseWorkbench({ open, onOpenChange, projectId, projectName
                       </td>
                       <td className="px-1 py-1">
                         <Input className="h-7 text-xs" value={r.brand} onChange={(e) => setRow(idx, { brand: e.target.value })} placeholder="留空归待分配" />
+                      </td>
+                      <td className="px-1 py-1">
+                        <Input
+                          className="h-7 text-xs"
+                          type="number"
+                          min="0"
+                          step="any"
+                          value={r.unitPrice}
+                          onChange={(e) => setRow(idx, { unitPrice: e.target.value })}
+                          placeholder="可空"
+                        />
                       </td>
                       <td className="px-1 py-1">
                         <Input className="h-7 text-xs" value={r.remark} onChange={(e) => setRow(idx, { remark: e.target.value })} />
@@ -657,7 +673,7 @@ export function AiPurchaseWorkbench({ open, onOpenChange, projectId, projectName
             </div>
           </div>
         )}
-      </DialogContent>
-    </Dialog>
+      </ResponsiveDialogContent>
+    </ResponsiveDialog>
   )
 }

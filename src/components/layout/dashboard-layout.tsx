@@ -10,7 +10,8 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
       <Sidebar />
       <div className="lg:pl-64">
         <Header />
-        <main className="container mx-auto py-6">
+        {/* page-enter：主内容区上浮淡入（主题统一动效，prefers-reduced-motion 自动禁用） */}
+        <main className="container mx-auto py-6 page-enter">
           {children}
         </main>
       </div>

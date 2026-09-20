@@ -31,6 +31,18 @@ export const GET = apiHandler(async (request: NextRequest) => {
   const rawLimit = parseInt(searchParams.get('limit') || '500', 10)
   const limit = Math.min(1000, Math.max(1, Number.isFinite(rawLimit) ? rawLimit : 500))
 
+  // 分页（20260908 修复 P2-2）：补 page 支持，修「page=999999 仍返回数据」的深分页失效
+  const rawPage = parseInt(searchParams.get('page') || '1', 10)
+  const page = Math.max(1, Number.isFinite(rawPage) ? rawPage : 1)
+  const skip = (page - 1) * limit
+
+  // 排序（20260908 修复 P1-1）：sortBy ∈ priority|dueAt|createdAt（默认 priority 权重降序）
+  const sortBy = (searchParams.get('sortBy') || '').trim()
+  const rawDir = (searchParams.get('sortOrder') || searchParams.get('order') || '')
+    .trim()
+    .toLowerCase()
+  const dir: 'asc' | 'desc' = rawDir === 'asc' ? 'asc' : 'desc'
+
   const where = {
     userId: user.userId,
     doneAt: done === '1' ? { not: null } : null,
@@ -39,14 +51,25 @@ export const GET = apiHandler(async (request: NextRequest) => {
   const items = await prisma.todoItem.findMany({
     where,
     orderBy: { createdAt: 'desc' },
+    skip,
     take: limit,
   })
 
-  // priority 枚举无原生排序权重 → JS 侧按权重降序，再按创建时间倒序
   const sorted = [...items].sort((a, b) => {
+    if (sortBy === 'dueAt' || sortBy === 'createdAt') {
+      const key: 'dueAt' | 'createdAt' = sortBy === 'dueAt' ? 'dueAt' : 'createdAt'
+      const av = a[key] ? new Date(a[key] as Date).getTime() : null
+      const bv = b[key] ? new Date(b[key] as Date).getTime() : null
+      // 空值恒排末尾
+      if (av === null && bv === null) return 0
+      if (av === null) return 1
+      if (bv === null) return -1
+      return dir === 'asc' ? av - bv : bv - av
+    }
+    // priority 枚举无原生排序权重 → JS 侧按权重排序，再按创建时间倒序
     const wa = PRIORITY_WEIGHT[a.priority] ?? 0
     const wb = PRIORITY_WEIGHT[b.priority] ?? 0
-    if (wb !== wa) return wb - wa
+    if (wb !== wa) return dir === 'asc' ? wa - wb : wb - wa
     return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
   })
 

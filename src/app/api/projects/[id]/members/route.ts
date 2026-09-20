@@ -11,6 +11,7 @@ import { NextRequest } from 'next/server'
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { apiHandler, ok, requireAuth, ApiError } from '@/lib/api-helpers'
+import { isForeignKeyViolation } from '@/lib/fk-guard'
 import { requireCan, invalidatePerms, invalidateProject } from '@/lib/permission'
 
 export const dynamic = 'force-dynamic'
@@ -109,48 +110,56 @@ export const POST = apiHandler<Ctx>(async (request: NextRequest, { params }) => 
   if (toAdd.length > 0) {
     const role = body.role ?? 'MEMBER'
     // P2-3 修复：加成员+拉群+NOTIFY 包进单事务（PG NOTIFY 事务内投递，回滚不发出）
-    await prisma.$transaction(async (tx) => {
-      await tx.projectMember.createMany({
-        data: toAdd.map((uid) => ({
-          projectId: id, // 路由参数 id（项目）——bug①：曾被形参 id 遮蔽致 projectId=userId → FK violation 500
-          userId: uid,
-          role,
-          title: body.title ?? null,
-        })),
-      })
-
-      // 同步项目群会话：把新成员拉入 PROJECT_GROUP（若存在）
-      const group = await tx.conversation.findFirst({
-        where: { projectId: id, type: 'PROJECT_GROUP' },
-        select: { id: true },
-      })
-      if (group) {
-        const existingConv = await tx.conversationMember.findMany({
-          where: { conversationId: group.id, userId: { in: toAdd } },
-          select: { userId: true },
+    try {
+      await prisma.$transaction(async (tx) => {
+        await tx.projectMember.createMany({
+          data: toAdd.map((uid) => ({
+            projectId: id, // 路由参数 id（项目）——bug①：曾被形参 id 遮蔽致 projectId=userId → FK violation 500
+            userId: uid,
+            role,
+            title: body.title ?? null,
+          })),
         })
-        const inConv = new Set(existingConv.map((m) => m.userId))
-        const toJoin = toAdd.filter((uid) => !inConv.has(uid))
-        if (toJoin.length > 0) {
-          await tx.conversationMember.createMany({
-            data: toJoin.map((uid) => ({
-              conversationId: group.id,
-              userId: uid,
-              role: 'MEMBER',
-            })),
+
+        // 同步项目群会话：把新成员拉入 PROJECT_GROUP（若存在）
+        const group = await tx.conversation.findFirst({
+          where: { projectId: id, type: 'PROJECT_GROUP' },
+          select: { id: true },
+        })
+        if (group) {
+          const existingConv = await tx.conversationMember.findMany({
+            where: { conversationId: group.id, userId: { in: toAdd } },
+            select: { userId: true },
           })
-          await tx.$executeRaw`SELECT pg_notify('im_events', ${JSON.stringify({
-            event: 'conv:created',
-            conversation: {
-              id: group.id,
-              type: 'PROJECT_GROUP',
-              projectId: id,
-              members: toJoin.map((uid) => ({ userId: uid })),
-            },
-          })})`
+          const inConv = new Set(existingConv.map((m) => m.userId))
+          const toJoin = toAdd.filter((uid) => !inConv.has(uid))
+          if (toJoin.length > 0) {
+            await tx.conversationMember.createMany({
+              data: toJoin.map((uid) => ({
+                conversationId: group.id,
+                userId: uid,
+                role: 'MEMBER',
+              })),
+            })
+            await tx.$executeRaw`SELECT pg_notify('im_events', ${JSON.stringify({
+              event: 'conv:created',
+              conversation: {
+                id: group.id,
+                type: 'PROJECT_GROUP',
+                projectId: id,
+                members: toJoin.map((uid) => ({ userId: uid })),
+              },
+            })})`
+          }
         }
+      })
+    } catch (e) {
+      // fix-5：外键防护兜底——预校验后到写入间的停用/删除窗口触发 P2003 → 400（不再裸 500）
+      if (isForeignKeyViolation(e)) {
+        throw ApiError.badRequest('部分成员不存在或已离职，请刷新成员列表后重试')
       }
-    })
+      throw e
+    }
   }
 
   // 权限缓存：新成员获得项目可见性、项目级缓存整体失效

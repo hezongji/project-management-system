@@ -18,6 +18,7 @@ import bcrypt from 'bcrypt'
 import { GlobalRole } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { apiHandler, ok, created, parsePagination, ApiError } from '@/lib/api-helpers'
+import { dropIdentity } from '@/lib/auth'
 import { requireAdmin } from '@/lib/admin'
 import { invalidatePerms } from '@/lib/permission'
 
@@ -250,6 +251,11 @@ export const PATCH = apiHandler(async (request: NextRequest) => {
     data: {
       ...(body.isActive !== undefined ? { isActive: body.isActive } : {}),
       ...(body.role !== undefined ? { role: body.role } : {}),
+      // 20260908 回归修复（V2 P2-新3）：角色/启用状态变更时自增令牌版本，
+      // 旧令牌立即失效（否则降级后的令牌仍按旧角色可用，直到 15s 缓存过期）
+      ...(body.role !== undefined || body.isActive !== undefined
+        ? { tokenVersion: { increment: 1 } }
+        : {}),
       ...(body.departmentId !== undefined ? { departmentId: body.departmentId } : {}),
       ...(body.name !== undefined ? { name: body.name } : {}),
       ...(body.email !== undefined ? { email: body.email } : {}),
@@ -280,6 +286,12 @@ export const PATCH = apiHandler(async (request: NextRequest) => {
     body.role !== undefined
   ) {
     invalidatePerms(body.userId)
+  }
+
+  // 20260908 回归修复（V2 P2-新3）：同步失效身份缓存，
+  // 否则 15s 窗口内被改角色/停用的用户会继续按旧身份通过实时守卫
+  if (body.role !== undefined || body.isActive !== undefined) {
+    dropIdentity(body.userId)
   }
 
   return ok(

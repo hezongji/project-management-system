@@ -29,7 +29,6 @@ const patchSchema = z
     note: z.string().min(1).max(500).optional(),
     color: z.enum(['yellow', 'red', 'blue', 'green']).optional(),
   })
-  .strict()
 
 export const PATCH = apiHandler(async (request: NextRequest, context: RouteContext) => {
   const user = requireAuth(request)

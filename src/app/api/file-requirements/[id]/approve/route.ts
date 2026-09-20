@@ -27,9 +27,7 @@ function toApiError(e: unknown): never {
   throw e
 }
 
-const schema = z
-  .object({ comment: z.string().trim().max(1000, '审核意见不超过 1000 字').optional() })
-  .strict()
+const schema = z.object({ comment: z.string().trim().max(1000, '审核意见不超过 1000 字').optional() })
 
 export const POST = apiHandler<Ctx>(async (request: NextRequest, { params }) => {
   const { id } = await params

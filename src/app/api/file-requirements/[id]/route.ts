@@ -152,11 +152,6 @@ export const DELETE = apiHandler(async (_request: NextRequest, { params }: Ctx) 
       where: { link: `/files?projectId=${projectId}&requirementId=${id}` },
     })
 
-    // 3) 条目上的 ACL 授予（ResourcePermission 无 FK，显式清理防空挂）
-    const resourcePermissions = await tx.resourcePermission.deleteMany({
-      where: { resourceType: 'FILE_REQ', resourceId: id },
-    })
-
     // 4) 物理删除条目行
     await tx.fileRequirement.delete({ where: { id: id } })
 
@@ -181,7 +176,6 @@ export const DELETE = apiHandler(async (_request: NextRequest, { params }: Ctx) 
       urgeRecords: urgeRecords.count,
       todoItems: todoItems.count,
       notifications: notifications.count,
-      resourcePermissions: resourcePermissions.count,
       catalogs,
     }
   })

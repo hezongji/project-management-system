@@ -3,8 +3,10 @@
  *
  * GET 登录  图表页数据：项目状态分布 / 阶段漏斗 / 人员负载 / 文件及时率 / 回款进度
  *
- * 权限（§6.1）：
- *   - requireAuth；ADMIN 全量；普通用户只统计「自己参与的项目」
+ * 权限（§6.1，fix-5 D1 收紧）：
+ *   - requireAuth + requireRole(ADMIN / PROJECT_MANAGER)——MEMBER 一律 403
+ *     （统计/报表数据面不再对 MEMBER 开放；前端 MEMBER 默认页集本就无 charts 入口）
+ *   - ADMIN 全量；PROJECT_MANAGER 只统计「自己参与的项目」
  *     （ProjectMember.userId = 本人）范围内的数据
  *   - ?projectId= 可选，传了则进一步限定单项目
  *     （若非 ADMIN 且非该项目成员 → requireCan('view', {type:'PROJECT', id}) 抛 403）
@@ -41,7 +43,7 @@
 
 import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
-import { apiHandler, ok, requireAuth } from '@/lib/api-helpers'
+import { apiHandler, ok, requireAuth, requireRole } from '@/lib/api-helpers'
 import { requireCan } from '@/lib/permission'
 import { phaseCodeOf } from '@/lib/phase-engine'
 import { canViewFinance } from '@/lib/data-visibility'
@@ -54,6 +56,10 @@ type ProjectStatus = (typeof PROJECT_STATUSES)[number]
 
 export const GET = apiHandler(async (request: NextRequest) => {
   const user = requireAuth(request)
+  // fix-5（D1 缓解）：统计/报表类接口限 ADMIN / PROJECT_MANAGER。
+  // MEMBER 前端无 charts 入口（page-permissions 默认页集不含），此前后端却可直调，
+  // 属越权数据面；403 由 requireRole 统一抛出。
+  requireRole(user, 'ADMIN', 'PROJECT_MANAGER')
   const { searchParams } = new URL(request.url)
   const projectId = searchParams.get('projectId') || null
 

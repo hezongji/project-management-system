@@ -9,7 +9,7 @@
  */
 
 import { ColumnDef } from '@tanstack/react-table'
-import { Pencil, Sparkles, Trash2 } from 'lucide-react'
+import { BellRing, Pencil, Sparkles, Trash2 } from 'lucide-react'
 
 import { DataTable } from '@/components/ui/data-table'
 import { Badge } from '@/components/ui/badge'
@@ -34,10 +34,18 @@ export interface DeleteOpts {
   onDelete?: (item: FileRequirementItem) => void
 }
 
+/** 催办入口（fix-3）：未提交（WAITING）+ 有负责人 + 非负责人本人可催；已催置灰（服务端 24h 频控终审） */
+export interface UrgeOpts {
+  canUrge?: (item: FileRequirementItem) => boolean
+  isUrged?: (item: FileRequirementItem) => boolean
+  onUrge?: (item: FileRequirementItem) => void
+}
+
 export function buildRequirementColumns(
   onEdit: (item: FileRequirementItem) => void,
   onExplain: (item: FileRequirementItem) => void = () => {},
   deleteOpts: DeleteOpts = {},
+  urgeOpts: UrgeOpts = {},
 ): ColumnDef<FileRequirementItem, unknown>[] {
   return [
     {
@@ -152,6 +160,34 @@ export function buildRequirementColumns(
               <Sparkles className="mr-1 h-3.5 w-3.5 text-primary" />
               解读
             </Button>
+            {/* 催办（fix-3）：仅未提交且有负责人的条目、非负责人本人可见；点击后置灰「已催办」（服务端 24h 频控终审） */}
+            {urgeOpts.canUrge?.(r) &&
+              (urgeOpts.isUrged?.(r) ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 px-2 text-xs text-muted-foreground/60"
+                  disabled
+                  title="24 小时内已催办过"
+                >
+                  <BellRing className="mr-1 h-3.5 w-3.5" />
+                  已催办
+                </Button>
+              ) : (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 px-2 text-xs text-amber-600 hover:text-amber-700"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    urgeOpts.onUrge?.(r)
+                  }}
+                  title={`催办 ${r.owner?.name ?? '负责人'} 尽快提交`}
+                >
+                  <BellRing className="mr-1 h-3.5 w-3.5" />
+                  催办
+                </Button>
+              ))}
             {r.permissions.edit && (
               <Button
                 variant="ghost"
@@ -208,6 +244,7 @@ export function RequirementTable({
   onEdit,
   onExplain = () => {},
   deleteOpts = {},
+  urgeOpts = {},
   focusId,
   selectedId,
 }: {
@@ -217,12 +254,14 @@ export function RequirementTable({
   onEdit: (item: FileRequirementItem) => void
   onExplain?: (item: FileRequirementItem) => void
   deleteOpts?: DeleteOpts
+  /** 催办入口（fix-3）：canUrge/isUrged/onUrge 由页面注入（需当前用户判断非负责人本人） */
+  urgeOpts?: UrgeOpts
   /** 跨页定位：与条目 id 匹配时行高亮 + 滚动（useFocusHighlight 约定） */
   focusId?: string | null
   /** 持久选中行：点击行/跳转定位后保持选中高亮，点击其他行自动切换 */
   selectedId?: string | null
 }) {
-  const columns = buildRequirementColumns(onEdit, onExplain, deleteOpts)
+  const columns = buildRequirementColumns(onEdit, onExplain, deleteOpts, urgeOpts)
   return (
     <DataTable<FileRequirementItem>
       columns={columns}

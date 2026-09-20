@@ -58,14 +58,13 @@ const createSchema = z
     content: z.string().min(1, '评论内容不能为空').max(2000, '评论不超过 2000 字'),
     mentions: z.array(z.string()).max(50).optional(),
   })
-  .strict()
 
 export const POST = apiHandler(async (request: NextRequest, context: RouteContext) => {
   const user = requireAuth(request)
   const { id } = await context.params
   await requireCan(user.userId, 'view', { type: 'TASK', id })
 
-  const body = createSchema.parse(await request.json())
+  const body = createSchema.parse(await request.json().catch(() => { throw ApiError.badRequest('请求体必须是 JSON') }))
 
   const result = await prisma.$transaction(async (tx) => {
     const task = await tx.task.findUnique({

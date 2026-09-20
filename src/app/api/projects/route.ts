@@ -7,13 +7,13 @@
  * 实现说明：
  *  - POST 走 lib/phase-engine.instantiateProject（事务五动作：Project/Phase/FileCatalog
  *    +FileRequirement/会话+欢迎消息+NOTIFY im_events，任一失败全回滚）
- *  - 项目编号省略时按「DEMO+签约年后两位+3位流水」自动生成（作废编号不复用）
+ *  - 项目编号省略时按「YYGC+签约年后两位+3位流水」自动生成（作废编号不复用）
  *  - GET 可见性（2026-08-20 台账公开决策）：登录即可见全部项目（几十人公司台账
  *    公开，列表只读放开）；写操作仍走权限引擎 requireCan/requireRole 兜底
  *  - 响应项目对象附加 myRole（当前用户在项目内的角色；ADMIN 为 'ADMIN'）
  */
 
-import { NextRequest } from 'next/server'
+import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import {
@@ -26,6 +26,8 @@ import {
   ApiError,
 } from '@/lib/api-helpers'
 import { instantiateProject, EngineError } from '@/lib/phase-engine'
+import { parseListSort } from '@/lib/list-sort'
+import type { Prisma } from '@prisma/client'
 import {
   visibleProjectFilter,
   canViewFinance,
@@ -33,6 +35,17 @@ import {
 } from '@/lib/data-visibility'
 
 export const dynamic = 'force-dynamic'
+
+// 405 统一 JSON 错误体（20260908 修复 P2-1）：框架默认 405 无响应体，前端拿不到 error.code
+export const PUT = () =>
+  NextResponse.json(
+    {
+      success: false,
+      message: '方法不被允许',
+      error: { code: 'METHOD_NOT_ALLOWED', message: '方法不被允许' },
+    },
+    { status: 405 }
+  )
 
 // ───────────────────────────── GET：我可见项目 ─────────────────────────────
 
@@ -73,6 +86,23 @@ export const GET = apiHandler(async (request: NextRequest) => {
     ...visibilityWhere,
   }
 
+  // 排序（20260908 修复 P1-1）：前端下拉传 sortBy/sortOrder，白名单命中才生效，否则回退默认
+  const orderBy = parseListSort(
+    request,
+    {
+      createdAt: 'createdAt',
+      updatedAt: 'updatedAt',
+      name: 'name',
+      code: 'code',
+      priority: 'priority',
+      status: 'status',
+      plannedStart: 'plannedStart',
+      plannedEnd: 'plannedEnd',
+      amount: 'amount',
+    },
+    [{ createdAt: 'desc' }]
+  ) as Prisma.ProjectOrderByWithRelationInput[]
+
   const [projects, total] = await Promise.all([
     prisma.project.findMany({
       where,
@@ -81,7 +111,7 @@ export const GET = apiHandler(async (request: NextRequest) => {
         template: { select: { id: true, name: true } },
         _count: { select: { phases: true, tasks: true, members: true } },
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy,
       skip,
       take: limit,
     }),
@@ -143,21 +173,18 @@ export const GET = apiHandler(async (request: NextRequest) => {
 
 // ───────────────────────────── POST：创建项目（§7.4 契约）─────────────────────────────
 
-const dateStr = z
-  .string()
-  .refine((s) => !Number.isNaN(new Date(s).getTime()), { message: '日期格式非法' })
+// 20260920 容错化：日期/编号/金额不再做拦截性格式校验——
+// 非法日期由引擎置 null，编号自定仅查重，金额任意（字符串数字兼容）；操作自由度优先
+const dateStr = z.string().trim().max(50)
 
 const createProjectSchema = z.object({
-  code: z
-    .string()
-    .trim()
-    .regex(/^DEMO\d{2}\d{3,}$/, '项目编号格式：DEMO+签约年后两位+流水（如 DEMO26001）')
-    .optional(),
+  // 编号放开格式限制（原为 YYGC+年+流水 正则）；留空则自动生成，仅保留查重（引擎内）
+  code: z.string().trim().min(1).max(50).optional(),
   name: z.string().trim().min(1, '项目名称不能为空').max(200),
   description: z.string().max(2000).optional(),
   contractNo: z.string().trim().max(100).nullable().optional(),
   location: z.string().trim().max(200).nullable().optional(),
-  amount: z.union([z.number().nonnegative(), z.string()]).nullable().optional(),
+  amount: z.union([z.number(), z.string()]).nullable().optional(),
   customerId: z.string().trim().nullable().optional(),
   signedAt: dateStr.nullable().optional(),
   plannedStart: dateStr.nullable().optional(),
@@ -167,7 +194,8 @@ const createProjectSchema = z.object({
   stageOverrides: z
     .array(
       z.object({
-        order: z.number().int().min(1).max(99),
+        // 20260920：order 不再在 schema 层拦截（非法值由引擎跳过），格式自由
+        order: z.number(),
         ownerId: z.string().trim().nullable().optional(),
         skip: z.boolean().optional(),
       }),

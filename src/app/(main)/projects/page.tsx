@@ -1,6 +1,10 @@
 'use client'
 
 import { PageGuard } from '@/components/layout/page-guard'
+import { MobileFab } from '@/components/mobile/fab'
+import { MobileSearchBar } from '@/components/mobile/search-bar'
+import { MobileEmptyState } from '@/components/mobile/empty-state'
+import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/store/auth'
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
@@ -10,6 +14,7 @@ import { Input } from '@/components/ui/input'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { TablePagination } from '@/components/ui/data-table'
+import { ListError } from '@/components/ui/list-error'
 import {
   Select,
   SelectContent,
@@ -47,7 +52,7 @@ function ProjectsPageInner() {
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc')
   const [page, setPage] = useState(1)
 
-  const { data: projectsData, isLoading } = useQuery({
+  const { data: projectsData, isLoading, isError, error: listError, refetch } = useQuery({
     queryKey: ['projects', { searchTerm, statusFilter, sortBy, sortOrder, page }],
     queryFn: () => ProjectService.getProjects({
       page,
@@ -58,6 +63,9 @@ function ProjectsPageInner() {
       ...(statusFilter !== 'all' && { status: statusFilter }),
     }),
   })
+  // 20260920：列表加载失败时把接口返回的具体原因带给用户（不再只显示"网络异常"）
+  const listErrorMessage =
+    listError instanceof Error ? listError.message : undefined
 
   const projects = projectsData?.data?.projects || []
   const pagination = projectsData?.data?.pagination
@@ -103,15 +111,53 @@ function ProjectsPageInner() {
             </p>
           </div>
           {canCreate && (
-            <Button onClick={() => router.push('/projects/new')}>
+            <Button className="hidden lg:inline-flex" onClick={() => router.push('/projects/new')}>
               <Plus className="mr-2 h-4 w-4" />
               新建项目
             </Button>
           )}
         </div>
 
-        {/* Filters */}
-        <div className="flex flex-wrap items-center gap-2">
+        {/* 移动端工具行：搜索 + 状态横滑 chips */}
+        <div className="space-y-2 lg:hidden">
+          <MobileSearchBar
+            value={searchTerm}
+            onChange={(v) => { setSearchTerm(v); setPage(1) }}
+            placeholder="搜索项目..."
+          />
+          <div
+            className="-mx-3 flex gap-2 overflow-x-auto px-3"
+            style={{ scrollbarWidth: 'none' }}
+          >
+            {([
+              { k: 'all', t: '全部' },
+              { k: 'ACTIVE', t: '进行中' },
+              { k: 'COMPLETED', t: '已完成' },
+              { k: 'ON_HOLD', t: '暂停' },
+              { k: 'CANCELLED', t: '已取消' },
+            ] as const).map((c) => {
+              const active = statusFilter === c.k
+              return (
+                <button
+                  key={c.k}
+                  type="button"
+                  onClick={() => { setStatusFilter(c.k); setPage(1) }}
+                  className={cn(
+                    'flex h-10 min-w-16 shrink-0 items-center justify-center rounded-full border px-3 text-xs',
+                    active
+                      ? 'border-primary bg-primary/10 font-medium text-primary'
+                      : 'border-border bg-card text-muted-foreground',
+                  )}
+                >
+                  {c.t}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
+        {/* Filters（桌面） */}
+        <div className="hidden flex-wrap items-center gap-2 lg:flex">
           <div className="relative w-full sm:w-auto sm:flex-1 sm:max-w-sm">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
@@ -173,6 +219,10 @@ function ProjectsPageInner() {
               </Card>
             ))}
           </div>
+        ) : isError ? (
+          /* 20260908 生产审计修复 P2-3：接口失败给出明确提示与重试，不再伪装成空列表
+             20260920：透传接口返回的具体失败原因 */
+          <ListError message={listErrorMessage} onRetry={() => void refetch()} />
         ) : (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {projects.map((project: Project) => (
@@ -284,7 +334,7 @@ function ProjectsPageInner() {
         )}
 
         {/* 分页 */}
-        {!isLoading && pagination && pagination.total > 0 && (
+        {!isLoading && !isError && pagination && pagination.total > 0 && (
           <TablePagination
             page={pagination.page}
             pages={pagination.pages}
@@ -293,8 +343,8 @@ function ProjectsPageInner() {
           />
         )}
         
-        {projects.length === 0 && !isLoading && (
-          <div className="text-center py-12">
+        {projects.length === 0 && !isLoading && !isError && (
+          <div className="hidden text-center py-12 lg:block">
             <FolderOpen className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
             <h3 className="text-lg font-medium mb-2">暂无项目</h3>
             <p className="text-muted-foreground mb-4">
@@ -307,6 +357,33 @@ function ProjectsPageInner() {
               </Button>
             )}
           </div>
+        )}
+
+        {/* 移动端空态 */}
+        {projects.length === 0 && !isLoading && !isError && (
+          <div className="lg:hidden">
+            <MobileEmptyState
+              icon={FolderOpen}
+              title={searchTerm ? '没有找到匹配的项目' : '暂无项目'}
+              desc={searchTerm ? '换个关键词试试' : '点击右下角按钮创建第一个项目'}
+              action={
+                !searchTerm && canCreate ? (
+                  <button
+                    type="button"
+                    onClick={() => router.push('/projects/new')}
+                    className="btn-gradient h-11 rounded-md px-6 text-sm text-primary-foreground"
+                  >
+                    创建项目
+                  </button>
+                ) : undefined
+              }
+            />
+          </div>
+        )}
+
+        {/* 移动端 FAB：新建项目（bottom-20 避开 Tab 栏） */}
+        {canCreate && (
+          <MobileFab icon={Plus} label="新建项目" onClick={() => router.push('/projects/new')} />
         )}
     </div>
   )

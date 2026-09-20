@@ -21,6 +21,8 @@ import {
   getUserDeptName,
   isPurchaseDept,
   visibleSupplierRequestScope,
+  canViewPurchaseFinanceOf,
+  maskPurchaseFinance,
 } from '@/lib/data-visibility'
 import type { Prisma } from '@prisma/client'
 import { z } from 'zod'
@@ -112,7 +114,15 @@ export const GET = apiHandler(async (request: NextRequest) => {
     prisma.supplierRequest.count({ where }),
   ])
 
-  return okPage(items, page, limit, total)
+  // ★ 20260908 生产审计 P1-2：列表与详情脱敏口径必须一致。
+  // 详情接口已走 maskPurchaseFinance，列表原先直接返回原始行，
+  // 导致 PM / 清单发布人可从列表读到 quoteAmount 等采购金额（金额泄露）。
+  const finOk = await canViewPurchaseFinanceOf(user.userId, user.role)
+  const masked = items.map((it) =>
+    maskPurchaseFinance(it as unknown as Record<string, unknown>, finOk),
+  )
+
+  return okPage(masked, page, limit, total)
 })
 
 // ───────────────────────────── POST：创建（分解/独立） ─────────────────────────────

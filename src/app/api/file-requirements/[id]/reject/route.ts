@@ -31,7 +31,6 @@ const schema = z
   .object({
     comment: z.string().trim().min(1, '驳回意见不能为空').max(1000, '驳回意见不超过 1000 字'),
   })
-  .strict()
 
 export const POST = apiHandler<Ctx>(async (request: NextRequest, { params }) => {
   const { id } = await params

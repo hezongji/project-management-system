@@ -10,14 +10,25 @@ import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { apiHandler, ok, requireAuth } from '@/lib/api-helpers'
 import { loadDeptTree } from '@/lib/org-service'
+import type { DeptNode } from '@/lib/org-tree'
 import { ExternalOrgType } from '@prisma/client'
 
 export const dynamic = 'force-dynamic'
 
 export const GET = apiHandler(async (request: NextRequest) => {
-  requireAuth(request)
+  const user = requireAuth(request)
+  // 隐私（20260908 修复 P2-4）：手机号仅 ADMIN 与本人可见，其余一律置 null
+  const canSeeAllPhones = user.role === 'ADMIN'
+  const maskPhone = <T extends { id: string; phone: string | null }>(m: T): T =>
+    canSeeAllPhones || m.id === user.userId ? m : { ...m, phone: null }
+  const maskTree = (nodes: DeptNode[]): DeptNode[] =>
+    nodes.map((n) => ({
+      ...n,
+      members: n.members.map(maskPhone),
+      children: maskTree(n.children),
+    }))
 
-  const [tree, externals, userTotal] = await Promise.all([
+  const [rawTree, externals, userTotal, rawUnassigned] = await Promise.all([
     loadDeptTree(),
     prisma.externalOrg.findMany({
       orderBy: [{ name: 'asc' }],
@@ -30,6 +41,20 @@ export const GET = apiHandler(async (request: NextRequest) => {
       },
     }),
     prisma.user.count({ where: { isActive: true } }),
+    // v1.2：无部门在职人员（通讯录「未分组」分组，避免人员"在外面"）
+    prisma.user.findMany({
+      where: { isActive: true, departmentId: null },
+      orderBy: { name: 'asc' },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        avatar: true,
+        jobTitle: true,
+        phone: true,
+        role: true,
+      },
+    }),
   ])
 
   const externalsByType: Record<string, Array<{ id: string; name: string; isActive: boolean; contactCount: number }>> = {}
@@ -43,16 +68,21 @@ export const GET = apiHandler(async (request: NextRequest) => {
     })
   }
 
+  const tree = canSeeAllPhones ? rawTree : maskTree(rawTree)
+  const unassigned = canSeeAllPhones ? rawUnassigned : rawUnassigned.map(maskPhone)
+
   const countDepts = (nodes: typeof tree): number =>
     nodes.reduce((acc, n) => acc + 1 + countDepts(n.children), 0)
 
   return ok({
     departments: tree,
+    unassigned,
     externals: externalsByType,
     stats: {
       userTotal,
       deptTotal: countDepts(tree),
       externalTotal: externals.length,
+      unassignedTotal: unassigned.length,
     },
   })
 })

@@ -4,6 +4,7 @@
  * POST /api/reports  提交工作汇报 {type:daily|weekly, projectId, done, plan, needHelp, date}
  *                     → 生成 REPORT 消息到项目群 + PG NOTIFY message:new
  * GET  /api/reports?projectId=  按项目归档查询（不传则查「我参与的项目」的 REPORT）
+ *                     —— fix-5（D1 缓解）：限 ADMIN / PROJECT_MANAGER（requireRole 403）
  *
  * 关键设计决策（schema 无独立 Report 表，见任务说明）：
  *   - Report 用 Message 承载，reportId = REPORT 消息的 id（Message.id）
@@ -23,6 +24,7 @@ import {
   okPage,
   parsePagination,
   requireAuth,
+  requireRole,
   ApiError,
 } from '@/lib/api-helpers'
 import { requireCan } from '@/lib/permission'
@@ -193,6 +195,9 @@ export const POST = apiHandler(async (request: NextRequest) => {
 
 export const GET = apiHandler(async (request: NextRequest) => {
   const user = requireAuth(request)
+  // fix-5（D1 缓解）：报表归档查询限 ADMIN / PROJECT_MANAGER。
+  // POST（提交工作汇报）不限制——项目成员仍需提交自己的日报/周报。
+  requireRole(user, 'ADMIN', 'PROJECT_MANAGER')
   const { searchParams } = new URL(request.url)
   const projectId = searchParams.get('projectId')?.trim() || undefined
   const { page, limit, skip } = parsePagination(request, 20)

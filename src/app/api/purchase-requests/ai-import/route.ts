@@ -32,6 +32,8 @@ const rowSchema = z.object({
   quantity: z.number().positive('数量必须大于0'),
   brand: z.string().trim().optional().nullable(),
   remark: z.string().trim().optional().nullable(),
+  /** ★ 2026-08-25：Excel 单价（工作台可直接带入），透传到供应商任务报价与订单金额 */
+  unitPrice: z.number().nonnegative().optional().nullable(),
   supplierId: z.string().trim().optional().nullable(), // ★ 工作台按品牌指定的供应商
 })
 
@@ -114,7 +116,8 @@ export const POST = apiHandler(async (request: NextRequest) => {
           items: {
             create: body.rows.map((r) => ({
               name: r.name,
-              spec: [r.spec, r.param].filter(Boolean).join('；') || null,
+              // ★ 2026-08-25 字段统一：spec=型号、param=参数 分列存（不再拼入 spec），全路径一致便于合并汇总
+              spec: r.spec ?? null,
               param: r.param ?? null,
               brand: normalizeBrand(r.brand) === UNASSIGNED_BRAND ? null : (r.brand ?? null),
               quantity: r.quantity,
@@ -177,6 +180,10 @@ export const POST = apiHandler(async (request: NextRequest) => {
             quantity: number
             unit: string
             remark: string | null
+            /** ★ Excel 单价：同类项合并时按总量摊薄（unitPrice×总数量=已知金额小计，避免无价行被均价估算推高订单额）；无价则 null */
+            unitPrice: number | null
+            qtyPriced: number
+            amountPriced: number
             sourceIds: string[]
           }
         >()
@@ -190,9 +197,16 @@ export const POST = apiHandler(async (request: NextRequest) => {
             quantity: 0,
             unit: r.unit,
             remark: r.remark ?? null,
+            unitPrice: null,
+            qtyPriced: 0,
+            amountPriced: 0,
             sourceIds: [],
           }
           cur.quantity += r.quantity
+          if (r.unitPrice != null) {
+            cur.qtyPriced += r.quantity
+            cur.amountPriced += r.quantity * r.unitPrice
+          }
           if (!cur.remark && r.remark) cur.remark = r.remark
           cur.sourceIds.push(itemId)
           merged.set(key, cur)
@@ -219,6 +233,10 @@ export const POST = apiHandler(async (request: NextRequest) => {
                 brand: brand === UNASSIGNED_BRAND ? null : brand,
                 quantity: m.quantity,
                 unit: m.unit,
+                unitPrice:
+                  m.qtyPriced > 0 && m.quantity > 0
+                    ? Math.round((m.amountPriced / m.quantity) * 100) / 100
+                    : null,
                 remark: m.remark,
                 sourceRequestItemIds: m.sourceIds,
               })),
@@ -288,7 +306,9 @@ export const POST = apiHandler(async (request: NextRequest) => {
             items: {
               create: allItems.map((it) => ({
                 name: it.name,
-                spec: [it.spec, it.param].filter(Boolean).join('；') || null,
+                // ★ 字段统一：param 分列存（PurchaseOrderItem 已加列）
+                spec: it.spec ?? null,
+                param: it.param ?? null,
                 brand: it.brand,
                 quantity: it.quantity,
                 unit: it.unit,

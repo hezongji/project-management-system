@@ -27,14 +27,17 @@ type Ctx = { params: Promise<{ id: string }> }
 export const POST = apiHandler<Ctx>(async (request: NextRequest, { params }) => {
   const { id } = await params
   const user = requireAuth(request)
-  await requireCan(user.userId, 'archive', { type: 'PROJECT', id: id })
 
+  // 20260908 修复 W7-P2-4：先判存在/归档态，再校权限——
+  // 原先 requireCan 先抛 403（已归档项目只读），使「重复归档」语义失真
   const project = await prisma.project.findUnique({
     where: { id: id },
     select: { id: true, code: true, isArchived: true },
   })
   if (!project) throw ApiError.notFound('项目不存在')
   if (project.isArchived) throw ApiError.badRequest('项目已归档')
+
+  await requireCan(user.userId, 'archive', { type: 'PROJECT', id: id })
 
   // 必需条目非 APPROVED（NA 豁免）全量列出
   const blockers = await prisma.fileRequirement.findMany({

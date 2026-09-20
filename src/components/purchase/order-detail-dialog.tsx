@@ -14,13 +14,12 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
-  Dialog,
-  DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { ResponsiveDialog, ResponsiveDialogContent } from '@/components/mobile/responsive-dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
@@ -307,8 +306,8 @@ export function OrderDetailDialog({ orderId, open, onOpenChange, onChanged, onSu
 
   return (
     <>
-      <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
+      <ResponsiveDialog open={open} onOpenChange={onOpenChange}>
+        <ResponsiveDialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex flex-wrap items-center gap-2">
               采购订单 {order?.code ?? ''}
@@ -502,13 +501,16 @@ export function OrderDetailDialog({ orderId, open, onOpenChange, onChanged, onSu
                 </div>
               </div>
 
-              {/* 明细表 */}
+              {/* 明细表（★ 2026-08-25 字段统一：序号/名称/型号/参数/单位/数量/品牌 + 订单特有单价/到货） */}
               <div className="overflow-x-auto rounded-md border">
                 <table className="w-full text-xs">
                   <thead className="bg-muted/50 text-left text-muted-foreground">
                     <tr>
-                      <th className="px-2 py-1.5 font-medium">物料</th>
-                      <th className="w-24 px-2 py-1.5 font-medium">品牌</th>
+                      <th className="w-10 px-2 py-1.5 font-medium">序号</th>
+                      <th className="px-2 py-1.5 font-medium">名称</th>
+                      <th className="px-2 py-1.5 font-medium">型号</th>
+                      <th className="px-2 py-1.5 font-medium">参数</th>
+                      <th className="px-2 py-1.5 font-medium">品牌</th>
                       <th className="w-24 px-2 py-1.5 text-right font-medium">单价</th>
                       <th className="w-24 px-2 py-1.5 text-right font-medium">下单量</th>
                       <th className="w-24 px-2 py-1.5 text-right font-medium">已到货</th>
@@ -516,15 +518,15 @@ export function OrderDetailDialog({ orderId, open, onOpenChange, onChanged, onSu
                     </tr>
                   </thead>
                   <tbody>
-                    {order.items.map((it) => {
+                    {order.items.map((it, i) => {
                       const remain = Math.max(it.quantity - it.receivedQty, 0)
                       const done = remain === 0
                       return (
                         <tr key={it.id} className="border-t">
-                          <td className="px-2 py-1.5">
-                            <span className="font-medium">{it.name}</span>
-                            {it.spec && <span className="ml-1 text-muted-foreground">{it.spec}</span>}
-                          </td>
+                          <td className="px-2 py-1.5 text-center text-muted-foreground">{i + 1}</td>
+                          <td className="px-2 py-1.5 font-medium">{it.name}</td>
+                          <td className="px-2 py-1.5 font-mono text-muted-foreground">{it.spec ?? '—'}</td>
+                          <td className="px-2 py-1.5 text-muted-foreground">{(it as { param?: string | null }).param ?? '—'}</td>
                           <td className="px-2 py-1.5 text-muted-foreground">{it.brand ?? '—'}</td>
                           <td className="px-2 py-1.5 text-right font-mono">{fmtMoney(it.unitPrice)}</td>
                           <td className="px-2 py-1.5 text-right font-mono">
@@ -649,8 +651,8 @@ export function OrderDetailDialog({ orderId, open, onOpenChange, onChanged, onSu
               )}
             </div>
           )}
-        </DialogContent>
-      </Dialog>
+        </ResponsiveDialogContent>
+      </ResponsiveDialog>
 
       {/* ── 各操作弹窗 ── */}
       {order && (
@@ -714,8 +716,8 @@ export function OrderDetailDialog({ orderId, open, onOpenChange, onChanged, onSu
       />
 
       {/* 发货登记 */}
-      <Dialog open={shipOpen} onOpenChange={setShipOpen}>
-        <DialogContent className="max-w-md">
+      <ResponsiveDialog open={shipOpen} onOpenChange={setShipOpen}>
+        <ResponsiveDialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Truck className="h-4 w-4 text-cyan-500" /> 登记发货
@@ -739,12 +741,12 @@ export function OrderDetailDialog({ orderId, open, onOpenChange, onChanged, onSu
               确认发货
             </Button>
           </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        </ResponsiveDialogContent>
+      </ResponsiveDialog>
 
       {/* 取消/作废 */}
-      <Dialog open={cancelOpen} onOpenChange={setCancelOpen}>
-        <DialogContent className="max-w-md">
+      <ResponsiveDialog open={cancelOpen} onOpenChange={setCancelOpen}>
+        <ResponsiveDialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <XCircle className="h-4 w-4 text-destructive" /> 取消/作废订单
@@ -775,8 +777,8 @@ export function OrderDetailDialog({ orderId, open, onOpenChange, onChanged, onSu
               确认取消
             </Button>
           </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        </ResponsiveDialogContent>
+      </ResponsiveDialog>
 
       {/* 收货确认（单批） */}
       <ConfirmDialog

@@ -10,6 +10,7 @@ import { NextRequest } from 'next/server'
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { apiHandler, ok, requireAuth, ApiError } from '@/lib/api-helpers'
+import { isForeignKeyViolation } from '@/lib/fk-guard'
 
 export const dynamic = 'force-dynamic'
 
@@ -68,13 +69,21 @@ export const POST = apiHandler<Ctx>(async (request: NextRequest, { params }) => 
   const toAdd = unique.filter((id) => !existingIds.has(id))
 
   if (toAdd.length > 0) {
-    await prisma.conversationMember.createMany({
-      data: toAdd.map((id) => ({
-        conversationId,
-        userId: id,
-        role: 'MEMBER',
-      })),
-    })
+    try {
+      await prisma.conversationMember.createMany({
+        data: toAdd.map((id) => ({
+          conversationId,
+          userId: id,
+          role: 'MEMBER',
+        })),
+      })
+    } catch (e) {
+      // fix-5：外键防护兜底——上方已预校验 isActive，此处捕获校验窗口外的 P2003
+      if (isForeignKeyViolation(e)) {
+        throw ApiError.badRequest('部分成员不存在或已离职，请刷新成员列表后重试')
+      }
+      throw e
+    }
     // §9.4：NOTIFY conv:created（仅新成员），im-server 推送 + 拉入房间
     await prisma.$executeRaw`SELECT pg_notify('im_events', ${JSON.stringify({
       event: 'conv:created',

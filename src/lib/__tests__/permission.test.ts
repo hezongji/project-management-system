@@ -186,36 +186,6 @@ function install(db: DB): { queries: number } {
         return db.members.filter((m) => m.userId === args.where.userId)
       },
     },
-    resourcePermission: {
-      // 两种查询形态：computePerms 按资源精确定位；visibleRequirementFilter 按 approve 豁免查询
-      findMany: (args: { where: Record<string, unknown> }) => {
-        bump()
-        const w = args.where
-        if (w.resourceId !== undefined) {
-          return db.acl.filter(
-            (a) => a.resourceType === w.resourceType && a.resourceId === w.resourceId,
-          )
-        }
-        const path = w.perms as { path: string[]; equals: boolean }
-        const orCond =
-          (w.OR as Array<{ principalType: string; principalId: string | { in: string[] } }>) ?? []
-        return db.acl.filter((a) => {
-          if (a.resourceType !== w.resourceType) return false
-          const p =
-            typeof a.perms === 'object' && a.perms !== null
-              ? (a.perms as Record<string, unknown>)
-              : {}
-          if (p[path.path[0]] !== path.equals) return false
-          return orCond.some((c) => {
-            if (c.principalType === 'ROLE') {
-              const ids = (c.principalId as { in: string[] }).in
-              return Array.isArray(ids) && ids.includes(a.principalId)
-            }
-            return a.principalType === c.principalType && a.principalId === c.principalId
-          })
-        })
-      },
-    },
   }
   Object.assign(prisma as unknown as Record<string, unknown>, mock)
   return calls
@@ -258,11 +228,8 @@ describe('第一层：全局角色（GlobalRole）', () => {
     expect(await can('u-gpm', 'edit', { type: 'TASK', id: 't2' })).toBe(false)
   })
 
-  it('全局 PROJECT_MANAGER 可经 ACL 的 ROLE 主体获权', async () => {
-    expect(await can('u-gpm', 'archive', { type: 'TASK', id: 't2' })).toBe(true)
-  })
 
-  it('全局 MEMBER 未加入项目且无 ACL：view false（改用无 ACL 的 p2，u-out 在 p1 有 PROJECT 层 ACL）', async () => {
+  it('全局 MEMBER 未加入项目：view false（fix-2 后无 ACL 层，纯成员制判定）', async () => {
     expect(await can('u-out', 'view', { type: 'PROJECT', id: 'p2' })).toBe(false)
   })
 
@@ -322,9 +289,10 @@ describe('第二层：项目角色基线（ProjectRole）', () => {
     expect(await can('u-viewer', 'view', { type: 'TASK', id: 't1' })).toBe(true)
   })
 
-  it('FILE_FOLDER 目录：MEMBER 仅 view，无其他基线', async () => {
+  it('FILE_FOLDER 目录：MEMBER 得网盘基线（view/upload/edit/download），无 delete', async () => {
     expect(await can('u-mem', 'view', { type: 'FILE_FOLDER', id: 'c1' })).toBe(true)
-    expect(await can('u-mem', 'upload', { type: 'FILE_FOLDER', id: 'c1' })).toBe(false)
+    expect(await can('u-mem', 'upload', { type: 'FILE_FOLDER', id: 'c1' })).toBe(true) // 20260830 网盘化
+    expect(await can('u-mem', 'delete', { type: 'FILE_FOLDER', id: 'c1' })).toBe(false)
   })
 })
 
@@ -361,47 +329,6 @@ describe('第二层扩展：阶段负责人与任务负责人', () => {
   })
 })
 
-// ───────────────────────── 3. 第三层：资源 ACL ─────────────────────────
-
-describe('第三层：资源 ACL（∪ 追加授权）', () => {
-  it('ACL USER 主体追加：MEMBER 经 ACL 获得 TASK edit', async () => {
-    expect(await can('u-mem', 'edit', { type: 'TASK', id: 't2' })).toBe(true)
-  })
-
-  it('ACL 未命中的 USER 不获权：u-gpm 无 t2 delete', async () => {
-    expect(await can('u-gpm', 'delete', { type: 'TASK', id: 't2' })).toBe(false)
-  })
-
-  it('ACL 可授权项目外用户：u-out（非成员）经 ACL 获得 t2 delete', async () => {
-    expect(await can('u-out', 'delete', { type: 'TASK', id: 't2' })).toBe(true)
-  })
-
-  it('ACL DEPARTMENT 主体：同部门用户获 upload', async () => {
-    expect(await can('u-mgr', 'upload', { type: 'TASK', id: 't2' })).toBe(true)
-    expect(await can('u-mem', 'upload', { type: 'TASK', id: 't2' })).toBe(false)
-  })
-
-  it('ACL ROLE 主体按项目角色匹配：VIEWER 成员获 edit', async () => {
-    expect(await can('u-viewer', 'edit', { type: 'TASK', id: 't2' })).toBe(true)
-  })
-
-  it('ACL ROLE 主体按全局角色匹配：PROJECT_MANAGER 获 archive', async () => {
-    expect(await can('u-gpm', 'archive', { type: 'TASK', id: 't2' })).toBe(true)
-  })
-
-  it('ACL 不减权：perms 中显式 false 不剥夺 OWNER 基线 view', async () => {
-    expect(await can('u-owner', 'view', { type: 'PROJECT', id: 'p1' })).toBe(true)
-  })
-
-  it('ACL 资源类型隔离：PROJECT 层 ACL 不作用于 TASK', async () => {
-    expect(await can('u-out', 'view', { type: 'PROJECT', id: 'p1' })).toBe(true)
-    expect(await can('u-out', 'view', { type: 'TASK', id: 't2' })).toBe(false)
-  })
-
-  it('ACL perms 为坏 JSON：忽略，不追加也不报错', async () => {
-    expect(await can('u-mem', 'edit', { type: 'TASK', id: 't1' })).toBe(false)
-  })
-})
 
 // ───────────────── 4. 第四层：文件条目范围终审（FILE_REQ）─────────────────
 
@@ -451,18 +378,6 @@ describe('第四层：文件条目范围终审（OPEN_SCOPE）', () => {
     expect(await can('u-mgr', 'view', { type: 'FILE_REQ', id: 'r-pri' })).toBe(false)
   })
 
-  it('定向审阅人豁免：ACL 显式授 approve 的非成员对 PRIVATE 条目可见（能审必能看）', async () => {
-    db.acl.push({
-      resourceType: 'FILE_REQ',
-      resourceId: 'r-pri',
-      principalType: 'USER',
-      principalId: 'u-out',
-      perms: { approve: true },
-    })
-    expect(await can('u-out', 'view', { type: 'FILE_REQ', id: 'r-pri' })).toBe(true)
-    expect(await can('u-out', 'download', { type: 'FILE_REQ', id: 'r-pri' })).toBe(true)
-    expect(await can('u-out', 'edit', { type: 'FILE_REQ', id: 'r-pri' })).toBe(false) // 终审外仍无权
-  })
 
   it('定向审阅人不殃及他人阶段：PH01 负责人对 PH02 的 PRIVATE 条目仍被否决', async () => {
     expect(await can('u-phase', 'view', { type: 'FILE_REQ', id: 'r-pri' })).toBe(false)
@@ -513,17 +428,6 @@ describe('边界场景', () => {
     expect(await can('u-owner', 'edit', { type: 'TASK', id: 't3' })).toBe(false)
   })
 
-  it('跨项目 ACL：资源 ACL 指名授权可跨项目生效', async () => {
-    db.acl.push({
-      resourceType: 'TASK',
-      resourceId: 't3',
-      principalType: 'USER',
-      principalId: 'u-owner',
-      perms: { upload: true },
-    })
-    expect(await can('u-owner', 'upload', { type: 'TASK', id: 't3' })).toBe(true)
-    expect(await can('u-owner', 'edit', { type: 'TASK', id: 't3' })).toBe(false)
-  })
 
   it('资源不存在：false', async () => {
     expect(await can('u-owner', 'view', { type: 'TASK', id: 't-none' })).toBe(false)
@@ -649,18 +553,14 @@ describe('LRU 缓存（TTL 5min / user/project 失效）', () => {
     expect(calls.queries).toBeGreaterThan(q1)
   })
 
-  it('数据变更后 invalidatePerms 使缓存结论即时更新（模拟 ACL 变更）', async () => {
+  it('数据变更后 invalidatePerms 使缓存结论即时更新（fix-2 改写：模拟角色变更）', async () => {
     expect(await can('u-mem', 'delete', { type: 'TASK', id: 't2' })).toBe(false)
-    db.acl.push({
-      resourceType: 'TASK',
-      resourceId: 't2',
-      principalType: 'USER',
-      principalId: 'u-mem',
-      perms: { delete: true },
-    })
+    const mem = db.users.find((u) => u.id === 'u-mem')
+    if (mem) mem.role = 'ADMIN'
     expect(await can('u-mem', 'delete', { type: 'TASK', id: 't2' })).toBe(false) // 缓存内旧结论
     invalidatePerms('u-mem')
-    expect(await can('u-mem', 'delete', { type: 'TASK', id: 't2' })).toBe(true)
+    expect(await can('u-mem', 'delete', { type: 'TASK', id: 't2' })).toBe(true) // ADMIN 直通
+    if (mem) mem.role = 'MEMBER'
   })
 })
 
@@ -729,19 +629,6 @@ describe('visibleRequirementFilter（列表过滤，与终审语义一致）', (
     expect(w.OR).toContainEqual({ OR: [{ projectId: 'p1', phaseCode: 'PH01' }] })
   })
 
-  it('ACL 授 approve 豁免：非成员被授 approve 的条目在列表中可见（与 can view 对齐）', async () => {
-    db.users.push({ id: 'u-acl', role: 'MEMBER', isActive: true, departmentId: null })
-    db.acl.push({
-      resourceType: 'FILE_REQ',
-      resourceId: 'r-pri',
-      principalType: 'USER',
-      principalId: 'u-acl',
-      perms: { approve: true },
-    })
-    expect(await can('u-acl', 'view', { type: 'FILE_REQ', id: 'r-pri' })).toBe(true)
-    const w = (await visibleRequirementFilter('u-acl')) as { OR: Array<Record<string, unknown>> }
-    expect(w.OR).toContainEqual({ id: { in: ['r-pri'] } })
-  })
 
   it('RESTRICTED 非成员 scopeRefs 命中可见：定向授权不限项目成员（固化 issue② 语义）', async () => {
     // u-out 非任何项目成员，但 r-rst 的 scopeRefs.userIds 含 u-out
@@ -773,20 +660,15 @@ describe('三层合成矩阵抽查（全局 × 项目 × ACL）', () => {
     { name: 'ADMIN×无成员×无ACL → true', userId: 'u-admin', action: 'delete', res: { type: 'TASK', id: 't1' }, expect: true },
     // 全局 PM
     { name: '全局PM×无成员×无ACL → false', userId: 'u-gpm', action: 'view', res: { type: 'PHASE', id: 'ph1' }, expect: false },
-    { name: '全局PM×无成员×ACL(USER) → true', userId: 'u-gpm', action: 'archive', res: { type: 'TASK', id: 't2' }, expect: true },
     // 全局 MEMBER
     { name: '全局MEMBER×VIEWER×无ACL → false', userId: 'u-viewer', action: 'delete', res: { type: 'TASK', id: 't2' }, expect: false },
-    { name: '全局MEMBER×VIEWER×ACL(ROLE:VIEWER) → true', userId: 'u-viewer', action: 'edit', res: { type: 'TASK', id: 't2' }, expect: true },
     { name: '全局MEMBER×MEMBER×无ACL → false', userId: 'u-mem', action: 'assign', res: { type: 'TASK', id: 't2' }, expect: false },
-    { name: '全局MEMBER×MEMBER×ACL(USER) → true', userId: 'u-mem', action: 'edit', res: { type: 'TASK', id: 't2' }, expect: true },
     { name: '全局MEMBER×MANAGER×无ACL → true', userId: 'u-mgr', action: 'assign', res: { type: 'TASK', id: 't2' }, expect: true },
     { name: '全局MEMBER×MANAGER×无ACL delete → false', userId: 'u-mgr', action: 'delete', res: { type: 'TASK', id: 't2' }, expect: false },
     { name: '全局MEMBER×OWNER×无ACL → true', userId: 'u-owner', action: 'delete', res: { type: 'TASK', id: 't2' }, expect: true },
     // 阶段负责人维度
     { name: '阶段负责人(无成员身份)×task.* → true', userId: 'u-phase', action: 'delete', res: { type: 'TASK', id: 't1' }, expect: true },
     // ACL 维度补充
-    { name: 'ACL(DEPARTMENT)×MANAGER → true', userId: 'u-mgr', action: 'upload', res: { type: 'TASK', id: 't2' }, expect: true },
-    { name: 'ACL(USER:u-out)×非成员 → true', userId: 'u-out', action: 'delete', res: { type: 'TASK', id: 't2' }, expect: true },
   ]
 
   for (const c of cases) {

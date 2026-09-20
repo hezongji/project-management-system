@@ -140,6 +140,13 @@ class MemoryStore {
     return true;
   }
 
+  /**
+   * 20260908 生产审计修复 P1-3：内存 store 无用户表（联调场景），握手校验始终放行。
+   */
+  async getUserAuthState() {
+    return { isActive: true, tokenVersion: 0, mustChangePassword: false };
+  }
+
   /* ---------- 工具 ---------- */
   _id(prefix) {
     return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;

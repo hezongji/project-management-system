@@ -27,6 +27,7 @@ export const GET = apiHandler(async (request: NextRequest) => {
       createdAt: true,
       updatedAt: true,
       lastLoginAt: true,
+      mustChangePassword: true,
       pagePermissions: true,
       extraVisibleProjectIds: true,
       department: {

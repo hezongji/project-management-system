@@ -51,8 +51,13 @@ function registerConversationHandlers(ctx, socket) {
       }
       return reply(true, { conversation });
     } catch (e) {
-      ctx.log.error('[conversation:create]', e.message);
-      return reply(false, { error: e.message });
+      // fix-5：外键/成员校验类错误给明确 message；其余记录完整错误便于排查（不再裸透 prisma 报错）
+      if (e && (e.code === 'CONV_MEMBER_INVALID' || e.code === 'P2003')) {
+        ctx.log.warn('[conversation:create] 成员校验失败:', e.message);
+        return reply(false, { error: e.message });
+      }
+      ctx.log.error('[conversation:create]', e);
+      return reply(false, { error: '创建会话失败，请稍后重试' });
     }
   });
 }

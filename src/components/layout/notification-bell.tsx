@@ -35,6 +35,7 @@ import { ApiService } from '@/services/api'
 import { useNotificationStore } from '@/store/notification'
 import { isDndEnabled } from '@/lib/dnd'
 import { cn } from '@/lib/utils'
+import { useToast } from '@/components/ui/use-toast'
 
 interface NotificationItem {
   id: string
@@ -85,6 +86,7 @@ export function NotificationBell() {
 
   const { notificationUnread, todoUnread, dnd, setNotificationUnread, setTodoUnread, clearNotificationUnread, setDnd } =
     useNotificationStore()
+  const { toast } = useToast()
 
   /** 拉取未读通知数（角标）+ 待办未完成数（侧边栏待办角标） */
   const refreshCounts = useCallback(async () => {
@@ -141,8 +143,12 @@ export function NotificationBell() {
       setNotificationUnread(Math.max(0, notificationUnread - 1))
       try {
         await ApiService.patch(`/notifications/${item.id}/read`, {})
-      } catch {
-        // 标读失败不回滚 UI，下次刷新校正
+      } catch (e) {
+        // 标读失败不回滚 UI，下次刷新校正；toast 给出具体原因
+        toast({
+          variant: 'destructive',
+          description: `标记已读失败：${e instanceof Error ? e.message : '请重试'}`,
+        })
       }
     }
     if (item.link) {
@@ -161,8 +167,11 @@ export function NotificationBell() {
       await ApiService.post(`/notifications/read-all`, {})
       setItems((prev) => prev.map((n) => ({ ...n, isRead: true })))
       clearNotificationUnread()
-    } catch {
-      // 静默失败
+    } catch (e) {
+      toast({
+        variant: 'destructive',
+        description: `全部标读失败：${e instanceof Error ? e.message : '请重试'}`,
+      })
     }
   }
 
@@ -174,9 +183,13 @@ export function NotificationBell() {
     if (wasUnread) setNotificationUnread(Math.max(0, notificationUnread - 1))
     try {
       await ApiService.delete(`/notifications/${item.id}`)
-    } catch {
-      // 删除失败回滚列表，下次打开面板刷新校正
+    } catch (e) {
+      // 删除失败回滚列表，下次打开面板刷新校正；同时给出具体原因
       void refreshList()
+      toast({
+        variant: 'destructive',
+        description: `删除通知失败：${e instanceof Error ? e.message : '请重试'}`,
+      })
     }
   }
 

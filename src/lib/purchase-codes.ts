@@ -1,8 +1,8 @@
 /**
  * 采购编号规则（设计方案 §3.7 / MVP 开发计划 Step 1）
  *
- *   订单编号   CG-{项目编号}-{3位流水}   如 CG-DEMO26001-001
- *   到货批次号 {订单号}-{序号}           如 CG-DEMO26001-001-1
+ *   订单编号   CG-{项目编号}-{3位流水}   如 CG-YYGC26001-001
+ *   到货批次号 {订单号}-{序号}           如 CG-YYGC26001-001-1
  *             （可手动改为供应商送货单号，默认自动生成）
  *
  * 约定：
@@ -24,7 +24,7 @@ export function purchaseOrderCodePrefix(projectCode: string): string {
 /**
  * 生成下一个采购订单编号：CG-{项目编号}-{3位流水}。
  * @param tx           事务客户端（可直接传 prisma 单客户端）
- * @param projectCode  项目编号（如 DEMO26001）
+ * @param projectCode  项目编号（如 YYGC26001）
  */
 export async function nextPurchaseOrderCode(
   tx: Tx,
@@ -57,7 +57,7 @@ export async function nextPurchaseOrderCode(
  * 「仍为默认格式批次中的最大序号」的较大者 +1，保证不回退不复用。
  * @param tx         事务客户端
  * @param orderId    订单 id（用于计数；批次号前缀取订单 code）
- * @param orderCode  订单编号（如 CG-DEMO26001-001）
+ * @param orderCode  订单编号（如 CG-YYGC26001-001）
  */
 export async function nextArrivalBatchNo(
   tx: Tx,

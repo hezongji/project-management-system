@@ -29,4 +29,28 @@ const HEARTBEAT = {
   PONG: 'pong',
 };
 
-module.exports = { CLIENT, SERVER, HEARTBEAT };
+
+// ── 通话信令（SDLC 20260905-im-video-call，仅新增，既有事件零改动）──
+
+// C → S（全部带 ack，除 CALL_SIGNAL candidate 语义火后不管）
+const CALL_CLIENT = {
+  CALL_INVITE: 'call:invite',   // {callId, conversationId, toUserId, media:'video'|'audio'} → ack {ok, iceServers} | {ok:false, error, activeCallId?}
+  CALL_ACCEPT: 'call:accept',   // {callId} → ack {ok, media, from} | {ok:false, state:'ended'}
+  CALL_REJECT: 'call:reject',   // {callId, reason?} → ack {ok}
+  CALL_CANCEL: 'call:cancel',   // {callId} → ack {ok}（幂等）
+  CALL_HANGUP: 'call:hangup',   // {callId, reason?} → ack {ok}（幂等）
+  CALL_SIGNAL: 'call:signal',   // {callId, data:{type:'offer'|'answer'|'candidate'|'ice-restart'|'media-state', ...}}；offer/answer 带 ack
+  CALL_SYNC: 'call:sync',       // {callId} → ack {ok, state, role, peer}（断线重连重绑）
+};
+
+// S → C
+const CALL_SERVER = {
+  CALL_INCOMING: 'call:incoming',    // {callId, conversationId, fromUserId, fromName, media, iceServers}
+  CALL_ACCEPTED: 'call:accepted',    // {callId, byUserId}
+  CALL_REJECTED: 'call:rejected',    // {callId, reason}
+  CALL_CANCELLED: 'call:cancelled',  // {callId, reason:'caller-cancel'|'timeout'|'accepted-elsewhere'}
+  CALL_ENDED: 'call:ended',          // {callId, reason:'bye'|'cancelled'|'timeout'|'rejected'|'busy'|'offline'|'peer-disconnect'|'media-fail'|'glare'}
+  CALL_SIGNAL: 'call:signal',        // {callId, fromUserId, data}（仅转发对端 bound socket）
+};
+
+module.exports = { CLIENT, SERVER, HEARTBEAT, CALL_CLIENT, CALL_SERVER };

@@ -4,17 +4,25 @@ import { apiHandler, okPage, created, parsePagination, requireAuth, ApiError } f
 import { ensureTaskTodo, taskAssignedPayload } from '@/lib/todo-service'
 import { visibleTaskFilter } from '@/lib/data-visibility'
 import { requireCan } from '@/lib/permission'
+import { notifyTaskCreated, notifyTaskAssigned } from '@/lib/notify/webhook'
+import { parseListSort } from '@/lib/list-sort'
+import type { Prisma } from '@prisma/client'
 import { z } from 'zod'
 
+// 日期格式校验（20260908 修复 P1-2）：空串视为「清空」；非法日期 400 而非 Prisma 500
+const dateStr = z
+  .string()
+  .refine((s) => s === '' || !Number.isNaN(new Date(s).getTime()), { message: '日期格式非法' })
+
 const createTaskSchema = z.object({
-  title: z.string().min(1, '任务标题不能为空'),
-  description: z.string().optional(),
+  title: z.string().min(1, '任务标题不能为空').max(500, '任务标题不能超过 500 字'),
+  description: z.string().max(20000, '任务描述不能超过 20000 字').optional(),
   projectId: z.string().min(1, '项目ID不能为空'),
   phaseId: z.string().optional(), // ★ 新 schema：任务可挂阶段
   status: z.enum(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE', 'CANCELLED']).optional(),
   priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'URGENT']).optional(),
   assigneeId: z.string().optional(),
-  dueDate: z.string().optional(),
+  dueDate: dateStr.optional(),
   estimate: z.number().optional(), // 兼容旧表单字段（新 schema 暂无对应列，忽略）
   type: z.string().optional(), // 兼容旧表单字段（忽略）
 })
@@ -58,6 +66,23 @@ export const GET = apiHandler(async (request: NextRequest) => {
     ...visibleFilter, // 权限 V2：非 ADMIN 仅成员项目
   }
 
+  // 排序（20260908 修复 P1-1）：sortBy/sortOrder 白名单生效，否则保持原默认（id desc）
+  // ★ 回归修复（V5/V7 实测 P0）：Task 模型无 createdAt/updatedAt 字段，
+  //   原白名单误列二者 → Prisma Unknown argument → 任务列表 500（前端默认 sortBy=createdAt）。
+  //   白名单只保留 Task 真实字段。
+  const orderBy = parseListSort(
+    request,
+    {
+      dueDate: 'dueDate',
+      startedAt: 'startedAt',
+      completedAt: 'completedAt',
+      title: 'title',
+      priority: 'priority',
+      status: 'status',
+    },
+    [{ id: 'desc' }]
+  ) as Prisma.TaskOrderByWithRelationInput[]
+
   const [tasks, total] = await Promise.all([
     prisma.task.findMany({
       where,
@@ -82,7 +107,7 @@ export const GET = apiHandler(async (request: NextRequest) => {
           },
         },
       },
-      orderBy: [{ id: 'desc' }],
+      orderBy,
       skip,
       take: limit,
     }),
@@ -157,7 +182,10 @@ export const GET = apiHandler(async (request: NextRequest) => {
 export const POST = apiHandler(async (request: NextRequest) => {
   const userData = requireAuth(request)
 
-  const body = await request.json()
+  // 请求体解析（20260908 修复 P1-2）：畸形/空 JSON → 400，不再落入 500
+  const body = await request.json().catch(() => {
+    throw ApiError.badRequest('请求体必须是 JSON')
+  })
   const validatedData = createTaskSchema.parse(body)
 
   // 权限（2026-08-21 修复 P1-1）：与阶段下建任务口径统一——走权限引擎 assign 校验，
@@ -233,8 +261,41 @@ export const POST = apiHandler(async (request: NextRequest) => {
       })
     }
 
+    // 审计（20260908 修复 W7-P2-2）：任务创建补 ActivityLog
+    await tx.activityLog.create({
+      data: {
+        projectId: validatedData.projectId,
+        userId: userData.userId,
+        action: 'task.create',
+        detail: {
+          taskId: createdTask.id,
+          title: createdTask.title,
+        } as unknown as Prisma.InputJsonValue,
+      },
+    })
+
     return createdTask
   })
+
+  // P2-2 通知集成：任务创建 → 企业微信/钉钉 webhook（fire-and-forget，失败绝不影响主流程）
+  void notifyTaskCreated({
+    projectId: validatedData.projectId,
+    projectName: project.name,
+    taskId: task.id,
+    taskTitle: task.title,
+    operatorName: task.creator?.name,
+    assigneeName: task.assignee?.name ?? undefined,
+  }).catch(() => {})
+  if (validatedData.assigneeId) {
+    void notifyTaskAssigned({
+      projectId: validatedData.projectId,
+      projectName: project.name,
+      taskId: task.id,
+      taskTitle: task.title,
+      operatorName: task.creator?.name,
+      assigneeName: task.assignee?.name ?? undefined,
+    }).catch(() => {})
+  }
 
   return created(task, '任务创建成功')
 })

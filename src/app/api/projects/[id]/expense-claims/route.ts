@@ -10,7 +10,7 @@
 import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { apiHandler, okPage, created, parsePagination, requireAuth, ApiError } from '@/lib/api-helpers'
-import { visibleExpenseClaimScope, isExpenseFinanceViewer } from '@/lib/data-visibility'
+import { visibleExpenseClaimScope, isExpenseFinanceViewer, visibleProjectFilter } from '@/lib/data-visibility'
 import {
   CLAIM_INCLUDE,
   serializeClaim,
@@ -48,8 +48,11 @@ export const GET = apiHandler<Ctx>(async (request: NextRequest, { params }) => {
   const status = searchParams.get('status')
   const payeeId = searchParams.get('payeeId')
 
-  const project = await prisma.project.findUnique({
-    where: { id: id },
+  // 可见性口径（20260908 修复 P2-3）：非项目成员且非财务/ADMIN → 404，
+  // 与项目列表「仅成员可见」一致，堵住项目存在性枚举
+  const finViewer = await isExpenseFinanceViewer(user.userId, user.role)
+  const project = await prisma.project.findFirst({
+    where: finViewer ? { id: id } : { id: id, ...(await visibleProjectFilter(user.userId, user.role)) },
     select: { id: true },
   })
   if (!project) throw ApiError.notFound('项目不存在')

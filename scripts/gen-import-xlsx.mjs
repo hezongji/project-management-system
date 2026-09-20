@@ -10,9 +10,14 @@
  */
 
 import { readFileSync, writeFileSync, mkdirSync } from 'fs'
+import * as fs from 'fs'
 import { join, dirname } from 'path'
 import { fileURLToPath } from 'url'
 import * as XLSX from 'xlsx'
+
+// 20260908：xlsx 升级到 SheetJS 0.20.3 后，ESM 下 writeFile 不再自动绑定 fs，
+// 必须显式 set_fs，否则抛 "cannot save file"。
+XLSX.set_fs(fs)
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const DATA = join(root, 'prisma', 'data')

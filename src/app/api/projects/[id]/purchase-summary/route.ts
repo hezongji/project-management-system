@@ -13,6 +13,7 @@ import { apiHandler, ok, requireAuth, ApiError } from '@/lib/api-helpers'
 import {
   visibleProjectFilter,
   getUserDeptName,
+  isPurchaseDept,
   canViewPurchaseFinanceOf,
 } from '@/lib/data-visibility'
 import type { Prisma } from '@prisma/client'
@@ -32,13 +33,18 @@ export const GET = apiHandler(async (request: NextRequest, { params }: Ctx) => {
   })
   if (!project) throw ApiError.notFound('项目不存在')
   if (user.role !== 'ADMIN') {
-    const visibility = await visibleProjectFilter(user.userId, user.role)
-    // 空对象 = ADMIN/全量；否则要求命中成员过滤
-    const hit = await prisma.project.findFirst({
-      where: { AND: [{ id: id }, visibility] },
-      select: { id: true },
-    })
-    if (!hit) throw ApiError.forbidden('无权查看该项目')
+    // ★ 20260908 生产审计 P2-4：采购部对采购数据应全量可见，
+    // 与 /api/purchase-orders/consolidated 口径对齐（原先采购部在此被 403）。
+    const deptName = await getUserDeptName(user.userId)
+    if (!isPurchaseDept(deptName)) {
+      const visibility = await visibleProjectFilter(user.userId, user.role)
+      // 空对象 = ADMIN/全量；否则要求命中成员过滤
+      const hit = await prisma.project.findFirst({
+        where: { AND: [{ id: id }, visibility] },
+        select: { id: true },
+      })
+      if (!hit) throw ApiError.forbidden('无权查看该项目')
+    }
   }
 
   // 财务权限判定（★ V3：去 OWNER/MANAGER 默认，改 purchaseFinanceGranted 授权）

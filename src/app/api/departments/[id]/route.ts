@@ -5,12 +5,23 @@
  * DELETE  ADMIN  删除部门（需空部门：无子部门且无成员，否则 400 §7.2）
  */
 
-import { NextRequest } from 'next/server'
+import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { apiHandler, ok, requireAuth, requireRole, ApiError } from '@/lib/api-helpers'
 
 export const dynamic = 'force-dynamic'
+
+// 405 统一 JSON 错误体（20260908 修复 P2-1）：框架默认 405 无响应体，前端拿不到 error.code
+export const GET = () =>
+  NextResponse.json(
+    {
+      success: false,
+      message: '方法不被允许',
+      error: { code: 'METHOD_NOT_ALLOWED', message: '方法不被允许' },
+    },
+    { status: 405 }
+  )
 
 type Ctx = { params: Promise<{ id: string }> }
 
@@ -26,7 +37,7 @@ export const PATCH = apiHandler<Ctx>(async (request: NextRequest, { params }) =>
   const user = requireAuth(request)
   requireRole(user, 'ADMIN')
 
-  const body = patchSchema.parse(await request.json())
+  const body = patchSchema.parse(await request.json().catch(() => { throw ApiError.badRequest('请求体必须是 JSON') }))
   const dept = await prisma.department.findUnique({ where: { id: id } })
   if (!dept) throw ApiError.notFound('部门不存在')
 

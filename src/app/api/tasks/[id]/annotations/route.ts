@@ -11,7 +11,7 @@
 import { NextRequest } from 'next/server'
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
-import { apiHandler, created, requireAuth } from '@/lib/api-helpers'
+import { apiHandler, created, requireAuth, ApiError } from '@/lib/api-helpers'
 import { requireCan } from '@/lib/permission'
 import { EngineError } from '@/lib/phase-engine'
 
@@ -42,14 +42,13 @@ const createSchema = z
     color: z.enum(['yellow', 'red', 'blue', 'green']).optional(),
     note: z.string().min(1, '批注内容不能为空').max(500, '批注内容不超过 500 字'),
   })
-  .strict()
 
 export const POST = apiHandler(async (request: NextRequest, context: RouteContext) => {
   const user = requireAuth(request)
   const { id } = await context.params
   await requireCan(user.userId, 'view', { type: 'TASK', id })
 
-  const body = createSchema.parse(await request.json())
+  const body = createSchema.parse(await request.json().catch(() => { throw ApiError.badRequest('请求体必须是 JSON') }))
 
   const annotation = await prisma.$transaction(async (tx) => {
     const task = await tx.task.findUnique({

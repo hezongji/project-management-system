@@ -13,6 +13,7 @@ import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { apiHandler, ok, ApiError } from '@/lib/api-helpers'
 import { requireAdmin } from '@/lib/admin'
+import { dropIdentity } from '@/lib/auth'
 
 export const dynamic = 'force-dynamic'
 
@@ -33,8 +34,14 @@ export const POST = apiHandler(async (request: NextRequest) => {
 
   await prisma.user.update({
     where: { id: body.userId },
-    data: { password: hashedPassword },
+    data: {
+      password: hashedPassword,
+      mustChangePassword: true, // 重置后下次登录强制改密（2026-09-02 评测 fix-1）
+      // 20260908 回归修复：重置密码必须吊销旧令牌，否则被盗令牌在 30 天内仍可用
+      tokenVersion: { increment: 1 },
+    },
   })
+  dropIdentity(body.userId)
 
   return ok(
     {

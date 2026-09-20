@@ -135,7 +135,9 @@ export const POST = apiHandler(async (request: NextRequest) => {
             items: {
               create: allItems.map((it) => ({
                 name: it.name,
-                spec: [it.spec, it.param].filter(Boolean).join('；') || null,
+                // ★ 2026-08-25 字段统一：param 分列存，不再拼入 spec
+                spec: it.spec ?? null,
+                param: it.param ?? null,
                 brand: it.brand,
                 quantity: it.quantity,
                 unit: it.unit,

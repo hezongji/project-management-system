@@ -43,7 +43,6 @@ export interface UserTracesCleanupResult {
   fileAccessLogs: number
   conversationMembers: number
   activityLogs: number
-  resourcePermissions: number
   accounts: number
 }
 
@@ -66,7 +65,6 @@ export async function cleanupUserTraces(
     const fileAccessLogs = await db.fileAccessLog.deleteMany({ where: { userId } })
     const conversationMembers = await db.conversationMember.deleteMany({ where: { userId } })
     const activityLogs = await db.activityLog.deleteMany({ where: { userId } })
-    const resourcePermissions = await db.resourcePermission.deleteMany({ where: { grantedById: userId } })
     const accounts = await db.account.deleteMany({ where: { userId } })
     return {
       sessions: sessions.count,
@@ -75,7 +73,6 @@ export async function cleanupUserTraces(
       fileAccessLogs: fileAccessLogs.count,
       conversationMembers: conversationMembers.count,
       activityLogs: activityLogs.count,
-      resourcePermissions: resourcePermissions.count,
       accounts: accounts.count,
     }
   }

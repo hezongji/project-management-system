@@ -37,6 +37,7 @@ const patchSchema = z.object({
       z.object({
         name: z.string().trim().min(1),
         spec: z.string().trim().optional().nullable(),
+        param: z.string().trim().optional().nullable(), // ★ 2026-08-25 字段统一
         brand: z.string().trim().optional().nullable(),
         quantity: z.number().positive(),
         unit: z.string().trim().min(1).default('件'),
@@ -195,6 +196,7 @@ export const PATCH = apiHandler<Ctx>(async (request: NextRequest, { params }) =>
           orderId: existing.id,
           name: it.name,
           spec: it.spec ?? null,
+          param: it.param ?? null,
           brand: it.brand ?? null,
           quantity: it.quantity,
           unit: it.unit,

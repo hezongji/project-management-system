@@ -1,6 +1,8 @@
 'use client'
 
 import { PageGuard } from '@/components/layout/page-guard'
+import { useIsMobile } from '@/hooks/use-is-mobile'
+import { MobileDashboard } from '@/components/mobile/dashboard'
 import { useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -55,6 +57,7 @@ function DashboardPageInner() {
   const queryClient = useQueryClient()
   const { toast } = useToast()
   const confirm = useConfirm()
+  const isMobile = useIsMobile()
   const { user, isAuthenticated, isLoading: authLoading } = useAuthStore()
 
   const { data: stats } = useQuery({
@@ -119,8 +122,8 @@ function DashboardPageInner() {
         await ApiService.delete(`/todos/${id}`)
         toast({ description: '待办已删除' })
         queryClient.invalidateQueries({ queryKey: ['my-todos'] })
-      } catch {
-        toast({ variant: 'destructive', description: '删除失败，请重试' })
+      } catch (e) {
+        toast({ variant: 'destructive', description: e instanceof Error ? e.message : '删除失败，请重试' })
       }
     }, { confirmText: '删除', destructive: true })
   }
@@ -131,8 +134,8 @@ function DashboardPageInner() {
         await ApiService.delete(`/urges/${id}`)
         toast({ description: '催办已撤回' })
         queryClient.invalidateQueries({ queryKey: ['my-urges'] })
-      } catch {
-        toast({ variant: 'destructive', description: '删除失败，请重试' })
+      } catch (e) {
+        toast({ variant: 'destructive', description: e instanceof Error ? e.message : '删除失败，请重试' })
       }
     }, { confirmText: '撤回催办', destructive: true })
   }
@@ -170,6 +173,25 @@ function DashboardPageInner() {
 
   return (
     <div className="space-y-6">
+      {isMobile ? (
+        <MobileDashboard
+          userName={user?.name}
+          stats={s}
+          taskDoneRate={taskDoneRate}
+          projects={projects?.data?.projects ?? []}
+          projectsLoading={projectsLoading}
+          deliverables={myDeliverables?.items ?? []}
+          deliverablesTotal={myDeliverables?.pagination.total ?? 0}
+          myStats={myStats}
+          urges={myUrges?.data}
+          todos={todos}
+          canCreate={user?.role === 'ADMIN' || user?.role === 'PROJECT_MANAGER'}
+          onDeleteTodo={handleDeleteTodo}
+          onDeleteUrge={handleDeleteUrge}
+          onUrgeFile={goUrgeFile}
+        />
+      ) : (
+      <>
       {/* Header（统一标题区：标题 + 副标题 + 操作按钮 + 分隔线） */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-4">
         <div>
@@ -193,7 +215,7 @@ function DashboardPageInner() {
       </div>
 
       {/* Stats Cards（真实数据，无虚假趋势） */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+      <div className="stagger grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         <StatCard
           title="总项目数"
           value={s?.totalProjects ?? 0}
@@ -216,6 +238,7 @@ function DashboardPageInner() {
           description="未完成且已过截止日期"
           icon={AlertTriangle}
           tone={(s?.overdueTasks ?? 0) > 0 ? 'text-red-500' : 'text-emerald-500'}
+          numberTone={(s?.overdueTasks ?? 0) > 0 ? 'text-destructive' : undefined}
           onClick={() => router.push('/tasks')}
         />
         <StatCard
@@ -236,6 +259,7 @@ function DashboardPageInner() {
               : `我催办 ${urgeOutgoing} 条`
           }
           icon={BellRing}
+          numberTone={urgeIncoming > 0 ? 'text-destructive' : undefined}
           tone={
             urgeIncoming > 0
               ? 'text-red-500'
@@ -744,6 +768,8 @@ function DashboardPageInner() {
         </CardContent>
       </Card>
 
+      </>
+      )}
       {/* 删除确认弹窗（删除工程第5棒：待办/催办） */}
       {confirm.render}
     </div>
@@ -759,16 +785,17 @@ export default function DashboardPage() {
   )
 }
 
-const StatCard = ({ title, value, description, icon: Icon, onClick, tone }: {
+const StatCard = ({ title, value, description, icon: Icon, onClick, tone, numberTone }: {
   title: string
   value: string | number
   description?: string
   icon: any
   onClick?: () => void
   tone?: string
+  numberTone?: string
 }) => (
   <Card
-    className={onClick ? 'cursor-pointer transition-shadow hover:shadow-md' : undefined}
+    className={onClick ? 'card-interactive' : undefined}
     onClick={onClick}
   >
     <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -776,7 +803,7 @@ const StatCard = ({ title, value, description, icon: Icon, onClick, tone }: {
       <Icon className={`h-4 w-4 ${tone ?? 'text-muted-foreground'}`} />
     </CardHeader>
     <CardContent>
-      <div className="text-2xl font-bold">{value}</div>
+      <div className={numberTone ? `stat-number ${numberTone}` : 'stat-number'}>{value}</div>
       {description && <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>}
     </CardContent>
   </Card>

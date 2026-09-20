@@ -68,8 +68,8 @@ async function main() {
   process.on('SIGINT', graceful);
   process.on('SIGTERM', graceful);
 
-  httpServer.listen(config.PORT, () => {
-    log.info(`IM 服务已启动: http://0.0.0.0:${config.PORT}`);
+  httpServer.listen(config.PORT, config.HOST, () => {
+    log.info(`IM 服务已启动: http://${config.HOST}:${config.PORT}`);
     log.info(`  Socket.IO 端点: ws://localhost:${config.PORT}?token=<JWT>`);
     log.info(`  健康检查: http://localhost:${config.PORT}/health`);
     if (!config.JWT_SECRET) {

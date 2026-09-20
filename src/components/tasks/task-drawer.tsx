@@ -16,7 +16,7 @@
  * 前端不自算权限）；服务端 requireCan 终审。
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type MouseEvent } from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
@@ -42,6 +42,12 @@ export interface TaskDrawerProps {
   taskId: string | null
   open: boolean
   onClose: () => void
+  /** 弹窗内容被点击（用于"单击停留"pin） */
+  onInteract?: () => void
+  /** 鼠标进入/离开弹窗本体（用于 hover 预览联动收起） */
+  onHoverChange?: (enter: boolean) => void
+  /** 预览态（hover 弹出未 pin）：非模态无遮罩，不拦截页面交互 */
+  preview?: boolean
 }
 
 /** 六字段草稿（编辑态） */
@@ -79,7 +85,7 @@ function draftToPatch(task: TaskDetail, d: Draft) {
   return patch
 }
 
-export function TaskDrawer({ taskId, open, onClose }: TaskDrawerProps) {
+export function TaskDrawer({ taskId, open, onClose, onInteract, onHoverChange, preview }: TaskDrawerProps) {
   const { toast } = useToast()
   const queryClient = useQueryClient()
   const user = useAuthStore((s) => s.user)
@@ -222,10 +228,17 @@ export function TaskDrawer({ taskId, open, onClose }: TaskDrawerProps) {
   }
 
   return (
-    <DialogPrimitive.Root open={open} onOpenChange={(o) => !o && onClose()}>
+    <DialogPrimitive.Root open={open} onOpenChange={(o) => !o && onClose()} modal={!preview}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/50 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0" />
-        <DialogPrimitive.Content className="fixed right-0 top-0 z-50 flex h-full w-full max-w-xl flex-col border-l bg-background shadow-2xl duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right sm:max-w-2xl">
+        {!preview && (
+          <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/50 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0" />
+        )}
+        <DialogPrimitive.Content
+          onClick={() => onInteract?.()}
+          onMouseEnter={() => onHoverChange?.(true)}
+          onMouseLeave={() => onHoverChange?.(false)}
+          className="fixed left-1/2 top-1/2 z-50 flex max-h-[86vh] w-[94vw] max-w-3xl -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl border bg-background shadow-2xl duration-200 focus:outline-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left"
+        >
           {/* ── 头部 ── */}
           <div className="flex items-start justify-between gap-3 border-b px-5 py-4">
             <div className="min-w-0 flex-1">
@@ -242,14 +255,22 @@ export function TaskDrawer({ taskId, open, onClose }: TaskDrawerProps) {
                 {task?.project.isArchived && <Badge variant="destructive" className="h-5 text-[11px]">项目已归档·只读</Badge>}
               </div>
               {isLoading ? (
-                <div className="mt-1 h-7 w-2/3 animate-pulse rounded bg-muted" />
+                <>
+                  <div className="mt-1 h-7 w-2/3 animate-pulse rounded bg-muted" aria-hidden />
+                  {/* 20260908 生产审计修复 P2-4：加载中也必须存在 Title 元素，
+                      否则 Radix 挂载时取不到 titleId 对应 DOM 而报「DialogContent requires a DialogTitle」 */}
+                  <DialogPrimitive.Title className="sr-only">任务详情加载中</DialogPrimitive.Title>
+                </>
               ) : (
                 <DialogPrimitive.Title className="mt-1 truncate text-lg font-semibold leading-7">
                   {task?.title ?? ''}
                 </DialogPrimitive.Title>
               )}
             </div>
-            <DialogPrimitive.Close className="rounded-sm opacity-70 transition-opacity hover:opacity-100">
+            <DialogPrimitive.Close
+              className="rounded-sm opacity-70 transition-opacity hover:opacity-100"
+              onClick={(e: MouseEvent) => e.stopPropagation()}
+            >
               <X className="h-4 w-4" />
               <span className="sr-only">关闭</span>
             </DialogPrimitive.Close>

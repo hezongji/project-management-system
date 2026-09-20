@@ -78,17 +78,15 @@ const revisionSchema = z
         priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'URGENT']).optional(),
         assigneeId: z.string().nullable().optional(),
         dueDate: z.string().nullable().optional(),
-      })
-      .strict(),
+      }),
   })
-  .strict()
 
 export const POST = apiHandler(async (request: NextRequest, context: RouteContext) => {
   const user = requireAuth(request)
   const { id } = await context.params
   await requireCan(user.userId, 'edit', { type: 'TASK', id })
 
-  const body = revisionSchema.parse(await request.json())
+  const body = revisionSchema.parse(await request.json().catch(() => { throw ApiError.badRequest('请求体必须是 JSON') }))
 
   const result = await prisma
     .$transaction(async (tx) =>

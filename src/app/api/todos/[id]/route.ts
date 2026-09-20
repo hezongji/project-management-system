@@ -14,7 +14,7 @@
 import { NextRequest } from 'next/server'
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
-import { apiHandler, ok, requireAuth, ApiError } from '@/lib/api-helpers'
+import { apiHandler, ok, requireAuth, ApiError, rejectReadonly } from '@/lib/api-helpers'
 import { logDelete } from '@/lib/delete-helpers'
 
 export const dynamic = 'force-dynamic'
@@ -26,7 +26,12 @@ const patchSchema = z
     done: z.boolean().optional(),
     dueAt: z.string().nullable().optional(),
   })
-  .strict()
+
+/**
+ * PATCH 只读字段（fix-4②）：doneAt 由 done 派生（done=true → doneAt=now），
+ * userId/sourceType/sourceId 为归属与来源锚点，均不可直接改。
+ */
+const TODO_READONLY_FIELDS = ['id', 'userId', 'sourceType', 'sourceId', 'doneAt'] as const
 
 export const PATCH = apiHandler(async (request: NextRequest, context: RouteContext) => {
   const user = requireAuth(request)
@@ -36,7 +41,11 @@ export const PATCH = apiHandler(async (request: NextRequest, context: RouteConte
   if (!existing) throw ApiError.notFound('待办不存在')
   if (existing.userId !== user.userId) throw ApiError.forbidden('无权操作他人的待办')
 
-  const body = patchSchema.parse(await request.json())
+  const raw = await request.json().catch(() => {
+    throw ApiError.badRequest('请求体必须是 JSON')
+  })
+  rejectReadonly(raw, TODO_READONLY_FIELDS)
+  const body = patchSchema.parse(raw)
   if (Object.keys(body).length === 0) {
     throw ApiError.badRequest('请求体不能为空（可更新：done / dueAt）')
   }

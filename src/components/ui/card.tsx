@@ -2,16 +2,18 @@ import * as React from "react"
 
 import { cn } from "@/lib/utils"
 
+/**
+ * Card —— 挂载 .card 设计系统类（globals.css）：
+ * hairline 边框 + 主题化阴影（--shadow-color）+ 统一过渡曲线。
+ * 交互卡片在调用处追加 .card-interactive（hover 微升 + 主色描边）。
+ */
 const Card = React.forwardRef<
   HTMLDivElement,
   React.HTMLAttributes<HTMLDivElement>
 >(({ className, ...props }, ref) => (
   <div
     ref={ref}
-    className={cn(
-      "rounded-xl border bg-card text-card-foreground shadow-sm transition-shadow hover:shadow-md",
-      className
-    )}
+    className={cn("card rounded-xl", className)}
     {...props}
   />
 ))

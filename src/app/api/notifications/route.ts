@@ -9,6 +9,8 @@
 import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { apiHandler, okPage, requireAuth, parsePagination } from '@/lib/api-helpers'
+import { parseListSort } from '@/lib/list-sort'
+import type { Prisma } from '@prisma/client'
 
 export const dynamic = 'force-dynamic'
 
@@ -27,7 +29,10 @@ export const GET = apiHandler(async (request: NextRequest) => {
   const [items, total] = await Promise.all([
     prisma.notification.findMany({
       where,
-      orderBy: { createdAt: 'desc' },
+      // 排序（20260908 修复 P1-1）：默认 createdAt 倒序，支持 sortBy 白名单
+      orderBy: parseListSort(request, { createdAt: 'createdAt', type: 'type' }, [
+        { createdAt: 'desc' },
+      ]) as Prisma.NotificationOrderByWithRelationInput[],
       skip,
       take: limit,
     }),

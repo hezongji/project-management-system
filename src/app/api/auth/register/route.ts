@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server'
 import bcrypt from 'bcrypt'
 import { prisma } from '@/lib/prisma'
-import { signAuthToken } from '@/lib/auth'
+import { signAuthToken, passwordTooLong, MAX_PASSWORD_BYTES } from '@/lib/auth'
 import { apiHandler, created, ApiError } from '@/lib/api-helpers'
 import { loadSettings } from '@/lib/system-settings'
 import { z } from 'zod'
@@ -14,8 +14,18 @@ const registerSchema = z.object({
 
 /** POST /api/auth/register → { user, token }（§7.1，评估期开放） */
 export const POST = apiHandler(async (request: NextRequest) => {
-  const body = await request.json()
+  const body = await request.json().catch(() => {
+    throw ApiError.badRequest('请求体必须是合法 JSON')
+  })
   const validatedData = registerSchema.parse(body)
+
+  // bcrypt 只取前 72 字节，超长密码会被静默截断（20260908 生产审计 P2-9）
+  if (passwordTooLong(validatedData.password)) {
+    throw ApiError.badRequest(`密码不能超过 ${MAX_PASSWORD_BYTES} 字节`)
+  }
+
+  // 邮箱统一小写入库（20260908 生产审计 P2-2：此前大小写敏感导致登录/重复注册判定不一致）
+  const email = validatedData.email.trim().toLowerCase()
 
   // 注册开关（§7.10）：复用 loadSettings 统一口径，registerEnabled === false 时拒绝注册
   const settings = await loadSettings()
@@ -25,14 +35,14 @@ export const POST = apiHandler(async (request: NextRequest) => {
 
   // 检查邮箱是否已存在
   const existingUser = await prisma.user.findUnique({
-    where: { email: validatedData.email },
+    where: { email },
   })
   if (existingUser) {
     throw ApiError.badRequest('该邮箱已被注册')
   }
 
   // 检查用户名是否已存在
-  const username = validatedData.email.split('@')[0] + Math.floor(Math.random() * 1000)
+  const username = email.split('@')[0] + Math.floor(Math.random() * 1000)
   const existingUsername = await prisma.user.findUnique({
     where: { username },
   })
@@ -44,13 +54,16 @@ export const POST = apiHandler(async (request: NextRequest) => {
   const hashedPassword = await bcrypt.hash(validatedData.password, 12)
 
   // 创建用户（schema v1.1：role 默认 MEMBER，无需显式指定）
+  // mustChangePassword: false —— 注册时密码由本人设置，不属于「管理员初始密码」，
+  // 否则开启服务端强制改密拦截后（20260908 生产审计 P2-5）新注册用户会被立刻拦住
   const user = await prisma.user.create({
     data: {
-      email: validatedData.email,
+      email,
       username,
       password: hashedPassword,
       name: validatedData.name,
       isActive: true,
+      mustChangePassword: false,
     },
     select: {
       id: true,
@@ -60,6 +73,7 @@ export const POST = apiHandler(async (request: NextRequest) => {
       role: true,
       isActive: true,
       createdAt: true,
+      tokenVersion: true,
     },
   })
 
@@ -68,7 +82,9 @@ export const POST = apiHandler(async (request: NextRequest) => {
     userId: user.id,
     email: user.email,
     role: user.role,
+    ver: user.tokenVersion,
   })
 
-  return created({ user, token }, '注册成功')
+  const { tokenVersion: _tokenVersion, ...userResponse } = user
+  return created({ user: userResponse, token }, '注册成功')
 })

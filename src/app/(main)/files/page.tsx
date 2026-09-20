@@ -15,8 +15,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   CalendarClock,
   Download,
+  FileText,
+  FolderInput,
   FolderOpen,
   Grid3X3,
+  Loader2,
   Plus,
   Upload,
   User,
@@ -31,6 +34,15 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { TablePagination } from '@/components/ui/data-table'
+import { ListError } from '@/components/ui/list-error'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import {
   Select,
   SelectContent,
@@ -41,6 +53,7 @@ import {
 
 import { CatalogTree } from '@/components/files/catalog-tree'
 import { CatalogDialog, type CatalogFormValue } from '@/components/files/catalog-dialog'
+import { DriveExplorer } from '@/components/files/drive-explorer'
 import { RequirementFormDialog } from '@/components/files/requirement-form-dialog'
 import { RequirementTable } from '@/components/files/requirement-table'
 import { RequirementDetailDrawer } from '@/components/files/requirement-detail-drawer'
@@ -51,6 +64,8 @@ import { ALL_STATUSES, STATUS_LABEL, SCOPE_LABEL } from '@/components/files/badg
 import { exportRequirements } from '@/lib/excel-templates'
 
 import { globalConfirm } from '@/lib/global-confirm'
+import { useIsMobile } from '@/hooks/use-is-mobile'
+import { MobileFiles } from '@/components/mobile/files'
 import type {
   CatalogNode,
   FileRequirementItem,
@@ -61,6 +76,7 @@ interface ProjectOption {
   id: string
   code: string
   name: string
+  isArchived?: boolean
 }
 
 function FilesPageInner() {
@@ -92,8 +108,33 @@ function FilesPageInner() {
       setProjectId(p)
       return
     }
-    if (!projectId && projects.length > 0) setProjectId(projects[0].id)
+    if (!projectId && projects.length > 0) {
+      // 默认选择：URL 参数 > 用户上次选择 > 第一个可用项目（跳过聊天归档与已归档项目，
+      // 避免打开即空列表——交付验收场景客户第一眼必须有数据）
+      try {
+        const saved = localStorage.getItem('pm-files-last-project')
+        if (saved && projects.some((p2) => p2.id === saved)) {
+          setProjectId(saved)
+          return
+        }
+      } catch {
+        /* localStorage 不可用时忽略 */
+      }
+      const available = projects.filter((p2) => p2.code !== 'CHAT_ARCHIVE' && !p2.isArchived)
+      const preferred = available[0] ?? projects[0]
+      setProjectId(preferred.id)
+    }
   }, [projects, projectId])
+
+  // 记住用户选择的项目（下次进入恢复）
+  useEffect(() => {
+    if (!projectId) return
+    try {
+      localStorage.setItem('pm-files-last-project', projectId)
+    } catch {
+      /* ignore */
+    }
+  }, [projectId])
 
   // ── 筛选状态 ──
   const [selectedCatalogId, setSelectedCatalogId] = useState<string | null>(null)
@@ -121,7 +162,7 @@ function FilesPageInner() {
       ),
   })
 
-  const { data: reqData, isLoading: reqLoading } = useQuery({
+  const { data: reqData, isLoading: reqLoading, isError: reqError, refetch: refetchReq } = useQuery({
     queryKey: ['file-requirements', projectId, selectedCatalogId, statusFilter, mineOnly, overdueOnly, page],
     queryFn: () =>
       FilesService.getRequirements({
@@ -142,6 +183,41 @@ function FilesPageInner() {
   const items = reqData?.items ?? []
   const pagination = reqData?.pagination
   const flatCatalogs = useMemo(() => flattenCatalogs(catalogs), [catalogs])
+
+  // ── 计划外文件（临时文件，W4：PC 端文件移动）──
+  const { data: adhocData, isLoading: adhocLoading, refetch: refetchAdhoc } = useQuery({
+    queryKey: ['adhoc-files', projectId, selectedCatalogId],
+    queryFn: () => FilesService.getAdhocFiles(projectId, selectedCatalogId!),
+    enabled: !!projectId && !!selectedCatalogId,
+  })
+  const adhocFiles = adhocData?.items ?? []
+  // 移动弹窗：目标目录选择
+  const [moveDialog, setMoveDialog] = useState<{ open: boolean; fileId: string; fileName: string; targetCatalogId: string }>({
+    open: false,
+    fileId: '',
+    fileName: '',
+    targetCatalogId: '',
+  })
+  const [moving, setMoving] = useState(false)
+
+  const handleMove = async () => {
+    if (!moveDialog.targetCatalogId || moving) return
+    setMoving(true)
+    try {
+      await FilesService.moveFile(moveDialog.fileId, moveDialog.targetCatalogId)
+      toast({ description: '文件已移动' })
+      setMoveDialog((s) => ({ ...s, open: false }))
+      void refetchAdhoc()
+    } catch (e) {
+      toast({
+        title: '移动失败',
+        description: e instanceof Error ? e.message : '请稍后再试',
+        variant: 'destructive',
+      })
+    } finally {
+      setMoving(false)
+    }
+  }
 
   useEffect(() => {
     setPage(1)
@@ -168,6 +244,27 @@ function FilesPageInner() {
   const [selectedRowId, setSelectedRowId] = useState<string | null>(null)
   // ★ AI 解读（S4）：条目行「解读」按钮 → 弹窗调 /api/ai/explain-file
   const [explainItem, setExplainItem] = useState<FileRequirementItem | null>(null)
+
+  // ── 网盘化（20260830-drive-war W3）：双 Tab（交付计划/项目网盘，spec D7）──
+  const [tab, setTab] = useState<'plan' | 'drive'>('plan')
+  // S3-W5：移动端子树分支（数据/弹窗状态全部共用，桌面 JSX 原样）
+  const isMobile = useIsMobile()
+  // 网盘 Tab 点条目行 → 跳回交付计划 Tab 并打开详情抽屉
+  const handleOpenRequirementFromDrive = (requirementId: string) => {
+    setTab('plan')
+    if (!projectId) return
+    FilesService.getRequirement(projectId, requirementId)
+      .then((item) => {
+        if (item) {
+          setSelectedCatalogId(item.catalogId ?? null)
+          setDetailItem(item)
+          setSelectedRowId(item.id)
+        }
+      })
+      .catch(() => {
+        toast({ title: '条目详情打开失败，请稍后再试' })
+      })
+  }
 
   // ── 跨页定位（useFocusHighlight 约定）：?requirementId=xx → 清筛选 → 分块查到所在页 → 行高亮闪烁 ──
   const { focusId: focusReqId, srcLabel, clearFocus } = useFocusHighlight(['requirementId'])
@@ -240,7 +337,16 @@ function FilesPageInner() {
     await queryClient.invalidateQueries({ queryKey: ['catalogs', projectId] })
   }
   async function refreshRequirements() {
-    await queryClient.invalidateQueries({ queryKey: ['file-requirements'] })
+    // 文件条目状态被多处页面缓存（全局 staleTime 5min + refetchOnWindowFocus:false，
+    // 不主动失效就一直是旧数据）：上传/审核/删除后统一失效，避免
+    // 「详情已通过、项目页列表仍显示待提交」这类跨页不同步
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['file-requirements'] }), // /files 列表
+      queryClient.invalidateQueries({ queryKey: ['project-files'] }), // 项目详情页文件列表
+      queryClient.invalidateQueries({ queryKey: ['my-deliverables'] }), // 工作台我的待提交
+      queryClient.invalidateQueries({ queryKey: ['deliverable-board'] }), // 交付物催办看板
+      queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] }), // 仪表盘统计
+    ])
   }
 
   // ── 目录 CRUD ──
@@ -335,6 +441,26 @@ function FilesPageInner() {
     }
   }
 
+  // ── 催办（fix-3）：对未提交且有负责人的条目催办负责人（非负责人本人；服务端 24h 频控终审） ──
+  const [urgedIds, setUrgedIds] = useState<string[]>([])
+  const canUrgeRequirement = (item: FileRequirementItem) =>
+    item.status === 'WAITING' && !!item.ownerId && !!me && item.ownerId !== me.id
+
+  async function handleRequirementUrge(item: FileRequirementItem) {
+    if (urgedIds.includes(item.id)) return
+    try {
+      await ApiService.post(`/file-requirements/${item.id}/urge`, {})
+      setUrgedIds((s) => [...s, item.id])
+      toast({ description: `已催办「${item.name}」，将通知 ${item.owner?.name ?? '负责人'} 尽快提交` })
+    } catch (err) {
+      toast({
+        title: '催办失败',
+        description: err instanceof ApiError ? err.message : '请稍后重试',
+        variant: 'destructive',
+      })
+    }
+  }
+
   async function handleExport() {
     if (!projectId) return
     setExporting(true)
@@ -376,6 +502,164 @@ function FilesPageInner() {
   }
 
   // ── 渲染 ──
+  // 移动端：MobileFiles 子树（弹窗/抽屉在下方共用区）
+  const dialogs = (
+    <>
+      {/* 弹窗 */}
+      <Dialog
+        open={moveDialog.open}
+        onOpenChange={(open) => setMoveDialog((s) => ({ ...s, open }))}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>移动文件</DialogTitle>
+            <DialogDescription className="break-all">{moveDialog.fileName}</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div>
+              <p className="mb-1 text-sm font-medium">目标目录（本项目内）</p>
+              <Select
+                value={moveDialog.targetCatalogId}
+                onValueChange={(v) => setMoveDialog((s) => ({ ...s, targetCatalogId: v }))}
+              >
+                <SelectTrigger className="w-full">
+                  <SelectValue placeholder="选择目标目录" />
+                </SelectTrigger>
+                <SelectContent>
+                  {flatCatalogs.map((c) => (
+                    <SelectItem key={c.id} value={c.id}>
+                      {c.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" size="sm" onClick={() => setMoveDialog((s) => ({ ...s, open: false }))}>
+                取消
+              </Button>
+              <Button size="sm" disabled={!moveDialog.targetCatalogId || moving} onClick={handleMove}>
+                {moving ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <FolderInput className="mr-1 h-3.5 w-3.5" />}
+                确认移动
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <CatalogDialog
+        open={catalogDialog.open}
+        onOpenChange={(open) => setCatalogDialog((s) => ({ ...s, open }))}
+        parent={catalogDialog.parent}
+        node={catalogDialog.node}
+        onSave={handleCatalogSave}
+        saving={savingCatalog}
+      />
+
+      <RequirementFormDialog
+        open={reqDialog.open}
+        onOpenChange={(open) => setReqDialog((s) => ({ ...s, open }))}
+        projectId={projectId}
+        catalogs={flatCatalogs}
+        members={members}
+        externalOrgs={orgs}
+        item={reqDialog.item}
+        defaultCatalogId={selectedCatalogId ?? flatCatalogs[0]?.id ?? null}
+        onSave={handleRequirementSave}
+        saving={savingReq}
+      />
+
+      <ImportDialog
+        open={importOpen}
+        onOpenChange={setImportOpen}
+        projectId={projectId}
+        onImported={() => {
+          refreshRequirements()
+          refreshCatalogs()
+        }}
+      />
+
+      <FileMatrixDialog open={matrixOpen} onOpenChange={setMatrixOpen} projectId={projectId} />
+
+      <AiExplainDialog
+        requirementId={explainItem?.id ?? null}
+        requirementName={explainItem?.name}
+        open={!!explainItem}
+        onOpenChange={(v) => {
+          if (!v) setExplainItem(null)
+        }}
+      />
+      <RequirementDetailDrawer
+        item={detailItem}
+        onClose={closeDetail}
+        onChanged={() => {
+          void refreshRequirements()
+        }}
+      />
+    </>
+  )
+
+  if (isMobile) {
+    return (
+      <div className="space-y-3 pb-2">
+        {srcLabel && (
+          <div className="flex items-center gap-2">
+            <Badge variant="outline" className="gap-1 font-normal">
+              已定位 · 来自：{srcLabel}
+              <button
+                type="button"
+                onClick={clearFocus}
+                className="ml-0.5 text-muted-foreground hover:text-foreground"
+                aria-label="关闭定位提示"
+              >
+                ✕
+              </button>
+            </Badge>
+          </div>
+        )}
+        <MobileFiles
+          projects={projects}
+          projectId={projectId}
+          onProjectChange={setProjectId}
+          tab={tab}
+          onTabChange={setTab}
+          catalogs={catalogs}
+          flatCatalogs={flatCatalogs}
+          selectedCatalogId={selectedCatalogId}
+          onSelectCatalog={setSelectedCatalogId}
+          statusFilter={statusFilter}
+          onStatusFilter={(v) => setStatusFilter(v === 'ALL' ? '' : v)}
+          mineOnly={mineOnly}
+          onMineOnlyChange={setMineOnly}
+          overdueOnly={overdueOnly}
+          onOverdueOnlyChange={setOverdueOnly}
+          items={items}
+          loading={reqLoading}
+          error={reqError}
+          onRetry={() => void refetchReq()}
+          pagination={pagination}
+          page={page}
+          onPageChange={setPage}
+          canCreate={canCreate}
+          onCreateRequirement={() => setReqDialog({ open: true, item: null })}
+          onImport={() => setImportOpen(true)}
+          onExport={handleExport}
+          onMatrix={() => setMatrixOpen(true)}
+          onOpenDetail={(item) => {
+            setSelectedRowId(item.id)
+            setDetailItem(item)
+          }}
+          onOpenRequirementFromDrive={handleOpenRequirementFromDrive}
+          adhocFiles={adhocFiles}
+          onMoveAdhoc={(fileId, fileName) =>
+            setMoveDialog({ open: true, fileId, fileName, targetCatalogId: selectedCatalogId ?? '' })
+          }
+        />
+        {dialogs}
+      </div>
+    )
+  }
+
   return (
     <div className="space-y-4">
       {/* 顶部：标题 + 项目选择（统一标题区） */}
@@ -424,6 +708,14 @@ function FilesPageInner() {
           <div className="mt-2 text-xs">若看不到任何项目，请联系项目经理将你加入项目</div>
         </div>
       ) : (
+        <Tabs value={tab} onValueChange={(v) => setTab(v as 'plan' | 'drive')}>
+          <TabsList>
+            <TabsTrigger value="plan">交付计划</TabsTrigger>
+            <TabsTrigger value="drive">📁 项目网盘</TabsTrigger>
+          </TabsList>
+
+          {/* ── Tab 1：交付计划（原有视图原样保留，spec D7 兜底）── */}
+          <TabsContent value="plan" className="mt-4">
         <div className="flex flex-col gap-4 lg:flex-row">
           {/* 左：目录树 */}
           <aside className="w-full shrink-0 lg:w-64 xl:w-72">
@@ -505,6 +797,10 @@ function FilesPageInner() {
               </div>
             </div>
 
+            {reqError ? (
+              /* 20260908 生产审计修复 P2-3：加载失败不再渲染空表 */
+              <ListError onRetry={() => void refetchReq()} />
+            ) : (
             <RequirementTable
               items={items}
               loading={reqLoading}
@@ -518,11 +814,17 @@ function FilesPageInner() {
                 canDelete: canDeleteRequirement,
                 onDelete: handleRequirementDelete,
               }}
+              urgeOpts={{
+                canUrge: canUrgeRequirement,
+                isUrged: (item) => urgedIds.includes(item.id),
+                onUrge: handleRequirementUrge,
+              }}
               focusId={focusReqId}
               selectedId={selectedRowId}
             />
+            )}
 
-            {pagination && (
+            {pagination && !reqError && (
               <TablePagination
                 page={pagination.page}
                 pages={pagination.pages}
@@ -530,58 +832,66 @@ function FilesPageInner() {
                 onPageChange={setPage}
               />
             )}
+
+            {/* ── 计划外文件（临时文件，W4）── */}
+            {selectedCatalogId && (
+              <div className="mt-6 rounded-lg border bg-card p-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-semibold">临时文件（计划外上传）</h3>
+                  {adhocLoading && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
+                </div>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  聊天/工作中直接上传、未挂交付条目的文件。可移动到本项目其他目录。
+                </p>
+                {adhocFiles.length === 0 ? (
+                  <p className="mt-3 text-sm text-muted-foreground">本目录暂无临时文件</p>
+                ) : (
+                  <ul className="mt-3 divide-y">
+                    {adhocFiles.map((f) => (
+                      <li key={f.id} className="flex items-center gap-3 py-2">
+                        <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm">{f.name}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {(f.size / 1024).toFixed(1)} KB · {f.uploadedBy?.name || f.uploadedBy?.email || '未知'}
+                          </p>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() =>
+                            setMoveDialog({
+                              open: true,
+                              fileId: f.id,
+                              fileName: f.name,
+                              targetCatalogId: selectedCatalogId,
+                            })
+                          }
+                        >
+                          <FolderInput className="mr-1 h-3.5 w-3.5" />
+                          移动到…
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
           </div>
         </div>
+          </TabsContent>
+
+          {/* ── Tab 2：项目网盘（新视图，spec §3.10）── */}
+          <TabsContent value="drive" className="mt-4">
+            <div className="h-[calc(100vh-230px)] min-h-[480px]">
+              <DriveExplorer projectId={projectId} onOpenRequirement={handleOpenRequirementFromDrive} />
+            </div>
+          </TabsContent>
+        </Tabs>
       )}
 
-      {/* 弹窗 */}
-      <CatalogDialog
-        open={catalogDialog.open}
-        onOpenChange={(open) => setCatalogDialog((s) => ({ ...s, open }))}
-        parent={catalogDialog.parent}
-        node={catalogDialog.node}
-        onSave={handleCatalogSave}
-        saving={savingCatalog}
-      />
-
-      <RequirementFormDialog
-        open={reqDialog.open}
-        onOpenChange={(open) => setReqDialog((s) => ({ ...s, open }))}
-        projectId={projectId}
-        catalogs={flatCatalogs}
-        members={members}
-        externalOrgs={orgs}
-        item={reqDialog.item}
-        defaultCatalogId={selectedCatalogId ?? flatCatalogs[0]?.id ?? null}
-        onSave={handleRequirementSave}
-        saving={savingReq}
-      />
-
-      <ImportDialog
-        open={importOpen}
-        onOpenChange={setImportOpen}
-        projectId={projectId}
-        onImported={() => {
-          refreshRequirements()
-          refreshCatalogs()
-        }}
-      />
-
-      <FileMatrixDialog open={matrixOpen} onOpenChange={setMatrixOpen} projectId={projectId} />
-
-      <AiExplainDialog
-        requirementId={explainItem?.id ?? null}
-        requirementName={explainItem?.name}
-        open={!!explainItem}
-        onOpenChange={(v) => {
-          if (!v) setExplainItem(null)
-        }}
-      />
-      <RequirementDetailDrawer
-        item={detailItem}
-        onClose={closeDetail}
-        onChanged={() => queryClient.invalidateQueries({ queryKey: ['file-requirements'] })}
-      />
+      {dialogs}
     </div>
   )
 }

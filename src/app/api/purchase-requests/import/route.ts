@@ -114,7 +114,7 @@ export const POST = apiHandler(async (request: NextRequest) => {
             brand: r.brand ?? null,
             quantity: r.quantity,
             unit: r.unit,
-            targetPrice: r.price ?? null,
+            // ★ 2026-08-25：期望价（targetPrice）已全链路下线，不再落库；price 入参保留兼容但忽略
             remark: r.remark ?? null,
           })),
         },

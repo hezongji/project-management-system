@@ -142,19 +142,27 @@ export async function notifyOrderAdvanced(
 
 /**
  * 事务内重算订单付款总额（paidAmount 冗余回写）
+ *
+ * ★ 并发安全（20260908 生产审计 P0-1）：
+ *   旧实现是 read-then-write（findMany 求和 → update），并发登记付款时两个事务
+ *   互相读不到对方未提交的流水，后写覆盖先写 → 产生 2 条流水但 paidAmount 只记 1 笔。
+ *   现改为：① 先对订单行加 FOR UPDATE 行锁，串行化同一订单的重算；
+ *          ② 用单条 SQL 原子聚合回写，杜绝丢失更新。
  */
 export async function recalcPaidAmount(tx: Prisma.TransactionClient, orderId: string): Promise<number> {
-  const payments = await tx.purchasePayment.findMany({
-    where: { orderId, status: 'PAID' },
-    select: { type: true, amount: true },
-  })
-  const paid = payments.reduce((s, p) => {
-    // REFUND 记负向冲减
-    return p.type === 'REFUND' ? s - Number(p.amount) : s + Number(p.amount)
-  }, 0)
-  await tx.purchaseOrder.update({
-    where: { id: orderId },
-    data: { paidAmount: paid },
-  })
-  return paid
+  // ① 行级锁（同事务内重复加锁无副作用）
+  await tx.$queryRaw`SELECT id FROM "PurchaseOrder" WHERE id = ${orderId} FOR UPDATE`
+  // ② 原子聚合回写：SUM 在本事务快照内可见本事务插入 + 已提交的并发流水
+  const rows = await tx.$queryRaw<Array<{ paid: unknown }>>`
+    UPDATE "PurchaseOrder" AS o
+    SET "paidAmount" = COALESCE((
+      SELECT SUM(CASE WHEN p."type"::text = 'REFUND' THEN -p."amount" ELSE p."amount" END)
+      FROM "PurchasePayment" AS p
+      WHERE p."orderId" = o."id" AND p."status"::text = 'PAID'
+    ), 0)
+    WHERE o."id" = ${orderId}
+    RETURNING o."paidAmount" AS paid
+  `
+  const paid = rows[0]?.paid
+  return paid == null ? 0 : Number(String(paid))
 }

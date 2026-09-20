@@ -14,6 +14,8 @@ export interface User {
   lastLogin?: Date | null
   /** 权限 V2：最终可见页面 key 数组（管理员分配，ADMIN 恒全量） */
   pages?: string[]
+  /** 首登/重置后强制改密标记（改密成功后置 false） */
+  mustChangePassword?: boolean
   /** 部门（/api/auth/me 返回，采购模块用于判断采购部身份） */
   department?: { id: string; name: string } | null
   /** 权限 V2：管理员额外授权可见项目 id（超出成员制） */
@@ -24,7 +26,7 @@ export interface Project {
   id: string
   name: string
   description: string | null
-  /** schema v1.1 编号（DEMO+年后两位+流水）；旧字段 key 仅为兼容保留 */
+  /** schema v1.1 编号（YYGC+年后两位+流水）；旧字段 key 仅为兼容保留 */
   code?: string
   /** @deprecated 旧 schema 字段，新接口返回 code */
   key: string

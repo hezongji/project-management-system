@@ -7,14 +7,14 @@
  *        → 400 拒绝）；可删时级联阶段相关文件条目（含文件）/目录/待办/通知/催办；
  *        归档项目冻结不可删；logDelete 审计（ActivityLog.projectId 保留，项目仍在）
  *
- * 规则：
- *  - status=DONE：canMarkPhaseDone 前置校验（全部任务 DONE + checklist 全勾），
- *    通过 → actualEnd=now + actualStart 回填 + 催办该阶段 WAITING 文件条目（§7.5 规则 3，
- *    复用 phase-engine.remindWaitingRequirements）+ ActivityLog phase.done
+ * 规则（20260920 更新：操作自由度优先，状态由操作人自由直改，不再前置阻拦/报错）：
+ *  - status=DONE：直接生效 → actualEnd=now + actualStart 回填 + 催办该阶段 WAITING 文件条目
+ *    （§7.5 规则 3，复用 phase-engine.remindWaitingRequirements）+ ActivityLog phase.done
+ *    （canMarkPhaseDone 不再拦截，仅供 GET 端 canMarkDone 弱提示）
  *  - status=IN_PROGRESS：actualStart 回填（已有值不覆盖）
- *  - status=SKIPPED：拒绝，必须走 POST /phases/:id/skip（skippedNote 必填）
- *  - ownerId 改派：校验用户存在且在职；ActivityLog phase.reassign 记 [旧, 新]
- *  - checklist：整组替换 [{ text, checked, checkedBy, checkedAt }]
+ *  - status=SKIPPED：允许直改（不再强制走 skip 专用接口；该接口仍可用以记录跳过原因）
+ *  - ownerId 改派：目标用户不存在/离职 → 忽略该字段（告警），不阻断；ActivityLog phase.reassign 记 [旧, 新]
+ *  - checklist：整组替换 [{ text, checked, checkedBy, checkedAt }];checklistItem 索引越界忽略不报错
  */
 
 import { NextRequest } from 'next/server'
@@ -35,9 +35,8 @@ export const dynamic = 'force-dynamic'
 
 type Ctx = { params: Promise<{ id: string }> }
 
-const dateStr = z
-  .string()
-  .refine((s) => !Number.isNaN(new Date(s).getTime()), { message: '日期格式非法' })
+// 20260920 容错化：日期不再拦截性格式校验（非法日期置 null）；状态含 SKIPPED 均可自由直改
+const dateStr = z.string().trim().max(50)
 
 const patchSchema = z.object({
   status: z
@@ -306,27 +305,19 @@ export const PATCH = apiHandler<Ctx>(async (request: NextRequest, { params }) =>
   const phase = await prisma.phase.findUnique({ where: { id: id } })
   if (!phase) throw ApiError.notFound('阶段不存在')
 
-  // SKIPPED 必须走专用接口（skippedNote 必填，§7.5）
-  if (body.status === 'SKIPPED') {
-    throw ApiError.badRequest('跳过阶段请使用 POST /api/phases/:id/skip（需填写跳过原因）')
-  }
+  // 20260920 操作自由度优先：阶段状态（含 SKIPPED / DONE）由操作人自由直改——
+  // 不再要求走专用 skip 接口，不再做「全部任务 DONE + checklist 全勾」前置校验；
+  // canMarkPhaseDone 仍供 GET 端 canMarkDone 提示用。
 
-  // 置 DONE 前置校验（§7.5：全部任务 DONE + checklist 全勾）
-  if (body.status === 'DONE' && phase.status !== 'DONE') {
-    const check = await canMarkPhaseDone(id)
-    if (!check.ok) {
-      throw ApiError.badRequest(`阶段尚不能标记完成：${check.reason ?? '前置条件不满足'}`)
-    }
-  }
-
-  // 改派负责人：校验目标用户存在且在职
+  // 改派负责人：目标用户不存在/离职 → 忽略该字段（告警），不阻断更新（20260920）
   if (body.ownerId && body.ownerId !== phase.ownerId) {
     const target = await prisma.user.findUnique({
       where: { id: body.ownerId },
       select: { id: true, isActive: true, name: true },
     })
     if (!target || !target.isActive) {
-      throw ApiError.badRequest('新负责人不存在或已离职')
+      console.warn(`[phases] 新负责人不存在或已离职，已忽略：${body.ownerId}`)
+      delete (body as Record<string, unknown>).ownerId
     }
   }
 
@@ -337,11 +328,23 @@ export const PATCH = apiHandler<Ctx>(async (request: NextRequest, { params }) =>
     if (body.status === 'DONE' && phase.status !== 'DONE') {
       data.actualEnd = new Date()
       data.actualStart = phase.actualStart ?? new Date()
-      detail.status = [phase.status, body.status]
-    } else if (body.status === 'IN_PROGRESS') {
-      data.actualStart = phase.actualStart ?? new Date()
+      // 20260920：手动标记完成 → 阶段进度同步 100%（否则项目总进度环形表显示 0% 与状态不符）
+      data.progress = 100
       detail.status = [phase.status, body.status]
     } else if (body.status !== phase.status) {
+      // 20260920：改回进行/未开始/暂停/跳过 → 按任务完成率重算阶段进度（CANCELLED 剔除分母），
+      // 保证状态与百分比始终匹配（如 DONE→IN_PROGRESS 不再残留 100%）
+      const tasks = await prisma.task.findMany({
+        where: { phaseId: id },
+        select: { status: true },
+      })
+      const effective = tasks.filter((t) => t.status !== 'CANCELLED')
+      const doneCount = effective.filter((t) => t.status === 'DONE').length
+      data.progress =
+        effective.length > 0 ? Math.round((doneCount / effective.length) * 100) : 0
+      if (body.status === 'IN_PROGRESS') {
+        data.actualStart = phase.actualStart ?? new Date()
+      }
       detail.status = [phase.status, body.status]
     }
   }
@@ -350,10 +353,12 @@ export const PATCH = apiHandler<Ctx>(async (request: NextRequest, { params }) =>
     if (body.ownerId !== phase.ownerId) detail.ownerId = [phase.ownerId, body.ownerId]
   }
   if (body.plannedStart !== undefined) {
-    data.plannedStart = body.plannedStart === null ? null : new Date(body.plannedStart)
+    const d = body.plannedStart === null ? null : new Date(body.plannedStart)
+    data.plannedStart = d && !Number.isNaN(d.getTime()) ? d : null
   }
   if (body.plannedEnd !== undefined) {
-    data.plannedEnd = body.plannedEnd === null ? null : new Date(body.plannedEnd)
+    const d = body.plannedEnd === null ? null : new Date(body.plannedEnd)
+    data.plannedEnd = d && !Number.isNaN(d.getTime()) ? d : null
   }
   if (body.checklist !== undefined) {
     data.checklist = body.checklist.map((c) => ({
@@ -367,19 +372,21 @@ export const PATCH = apiHandler<Ctx>(async (request: NextRequest, { params }) =>
   if (body.checklistItem !== undefined) {
     const current = parseChecklist(phase.checklist)
     const { index, checked } = body.checklistItem
-    if (index < 0 || index >= current.length) {
-      throw ApiError.badRequest('检查项索引越界')
+    // 20260920 容错化：索引越界 → 忽略本次勾选，不 400 阻拦
+    if (index >= 0 && index < current.length) {
+      data.checklist = current.map((c, i) =>
+        i === index
+          ? {
+              text: c.text,
+              checked,
+              checkedBy: checked ? user.userId : null,
+              checkedAt: checked ? new Date().toISOString() : null,
+            }
+          : c,
+      )
+    } else {
+      console.warn(`[phases] 检查项索引越界，已忽略：${index}`)
     }
-    data.checklist = current.map((c, i) =>
-      i === index
-        ? {
-            text: c.text,
-            checked,
-            checkedBy: checked ? user.userId : null,
-            checkedAt: checked ? new Date().toISOString() : null,
-          }
-        : c,
-    )
   }
 
   const toDone =

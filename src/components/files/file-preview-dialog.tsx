@@ -74,6 +74,9 @@ export function FilePreviewDialog({ file, open, onClose }: FilePreviewDialogProp
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/60" />
         <DialogPrimitive.Content className="fixed left-1/2 top-1/2 z-50 flex h-[85vh] w-[90vw] max-w-4xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-lg border bg-background shadow-lg">
+          {/* 20260908 生产审计修复 P2-4：本弹窗自绘头部（span 非 Title），
+              Radix 会报「DialogContent requires a DialogTitle」；补一个屏读器专用标题。 */}
+          <DialogPrimitive.Title className="sr-only">文件预览 · {file?.name ?? ''}</DialogPrimitive.Title>
           <div className="flex items-center justify-between border-b px-4 py-2.5">
             <span className="truncate text-sm font-medium" title={file?.name}>
               {file?.name ?? '预览'}

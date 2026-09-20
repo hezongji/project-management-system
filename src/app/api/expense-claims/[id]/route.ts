@@ -11,8 +11,9 @@
  *           submit  DRAFT     → SUBMITTED（报销人）
  *           approve SUBMITTED → APPROVED（仅 ADMIN）
  *           reject  SUBMITTED → REJECTED（仅 ADMIN，必填 rejectedReason）
- *           pay     APPROVED  → PAID（仅财务部）
+ *           pay     APPROVED  → PAID（仅财务部，ADMIN 兜底）
  *           reedit  REJECTED  → DRAFT（报销人）
+ *           withdraw SUBMITTED → DRAFT（报销人，★ 20260908 审计新增）
  *        ★ 涉权动作（approve/reject/pay）实时回查用户 role/isActive（JWT 30 天内可能已降级/停用）
  *        ★ 项目已归档后拒绝一切编辑/流转
  * DELETE 仅 DRAFT 且报销人本人
@@ -48,7 +49,7 @@ const itemInputSchema = z.object({
 })
 
 const patchClaimSchema = z.object({
-  action: z.enum(['submit', 'approve', 'reject', 'pay', 'reedit']).optional(),
+  action: z.enum(['submit', 'approve', 'reject', 'pay', 'reedit', 'withdraw']).optional(),
   rejectedReason: z.string().trim().max(500, '驳回原因过长').optional(),
   remark: z.string().trim().max(500, '备注过长').optional().nullable(),
   items: z.array(itemInputSchema).max(100, '明细最多 100 条').optional(),
@@ -134,7 +135,10 @@ export const PATCH = apiHandler<Ctx>(async (request: NextRequest, { params }) =>
         break
       }
       case 'pay': {
-        if (!isFinance) throw ApiError.forbidden('仅财务部可打款')
+        // ★ 20260908 生产审计 P1-3：打款主路径仍为财务部，但加 ADMIN 兜底。
+        // 生产库曾无任何名称含「财务」的部门，导致含 ADMIN 在内无人可打款，
+        // APPROVED 报销单永久卡死（闭环断链）。与 approve/reject 的 ADMIN 口径对齐。
+        if (!isFinance && !isAdmin) throw ApiError.forbidden('仅财务部可打款')
         if (claim.status !== 'APPROVED') {
           throw ApiError.badRequest(`当前状态 ${claim.status} 不可打款`)
         }
@@ -147,6 +151,17 @@ export const PATCH = apiHandler<Ctx>(async (request: NextRequest, { params }) =>
         if (!isSubmitter) throw ApiError.forbidden('仅报销人可重新编辑')
         if (claim.status !== 'REJECTED') {
           throw ApiError.badRequest(`当前状态 ${claim.status} 不可重新编辑`)
+        }
+        data.status = 'DRAFT'
+        data.rejectedReason = null
+        break
+      }
+      case 'withdraw': {
+        // ★ 20260908 生产审计 P2-2：已提交但尚未审批的报销单，报销人可撤回重填
+        // （原先只能等 ADMIN 驳回，而驳回后走 reedit；无 ADMIN 时单据无法自救）
+        if (!isSubmitter) throw ApiError.forbidden('仅报销人可撤回报销单')
+        if (claim.status !== 'SUBMITTED') {
+          throw ApiError.badRequest(`当前状态 ${claim.status} 不可撤回`)
         }
         data.status = 'DRAFT'
         data.rejectedReason = null

@@ -30,7 +30,7 @@ export const POST = apiHandler(async (request: NextRequest) => {
   const user = requireAuth(request)
   requireRole(user, 'ADMIN')
 
-  const body = createSchema.parse(await request.json())
+  const body = createSchema.parse(await request.json().catch(() => { throw ApiError.badRequest('请求体必须是 JSON') }))
   const name = body.name
 
   if (body.parentId) {

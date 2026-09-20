@@ -29,7 +29,6 @@ const schema = z
   .object({
     reason: z.string().trim().min(1, '不适用原因不能为空').max(1000, '原因不超过 1000 字'),
   })
-  .strict()
 
 export const POST = apiHandler<Ctx>(async (request: NextRequest, { params }) => {
   const { id } = await params

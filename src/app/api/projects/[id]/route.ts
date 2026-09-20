@@ -21,7 +21,7 @@ import { NextRequest } from 'next/server'
 import { z } from 'zod'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
-import { apiHandler, ok, requireAuth, ApiError } from '@/lib/api-helpers'
+import { apiHandler, ok, requireAuth, ApiError, rejectReadonly } from '@/lib/api-helpers'
 import { requireCan, permsOf, invalidateProject } from '@/lib/permission'
 import { assertDeletable, logDelete } from '@/lib/delete-helpers'
 import { computeProjectProgress } from '@/lib/phase-engine'
@@ -36,8 +36,9 @@ type Ctx = { params: Promise<{ id: string }> }
 export const GET = apiHandler<Ctx>(async (request: NextRequest, { params }) => {
   const { id } = await params
   const user = requireAuth(request)
-  await requireCan(user.userId, 'view', { type: 'PROJECT', id: id })
 
+  // 存在性判定优先于权限判定（fix-4③）：已删项目应 404 而非 403
+  // （权限引擎对不存在资源统一拒 403，若先判权会把「已删除」误报成「无权查看」）
   const project = await prisma.project.findUnique({
     where: { id: id },
     include: {
@@ -60,6 +61,8 @@ export const GET = apiHandler<Ctx>(async (request: NextRequest, { params }) => {
     },
   })
   if (!project) throw ApiError.notFound('项目不存在')
+
+  await requireCan(user.userId, 'view', { type: 'PROJECT', id: id })
 
   const [myRoleRow, perms, progress] = await Promise.all([
     prisma.projectMember.findUnique({
@@ -106,31 +109,55 @@ export const GET = apiHandler<Ctx>(async (request: NextRequest, { params }) => {
 
 // ───────────────────────────── PATCH：基本信息维护 ─────────────────────────────
 
-const dateStr = z
-  .string()
-  .refine((s) => !Number.isNaN(new Date(s).getTime()), { message: '日期格式非法' })
+// 20260920 容错化：日期/金额不再拦截性格式校验；status 开放由操作人在此端点自由设定
+const dateStr = z.string().trim().max(50)
 
 const patchSchema = z.object({
   name: z.string().trim().min(1, '项目名称不能为空').max(200).optional(),
   description: z.string().max(2000).nullable().optional(),
   contractNo: z.string().trim().max(100).nullable().optional(),
   location: z.string().trim().max(200).nullable().optional(),
-  amount: z
-    .union([z.number().nonnegative('合同金额不能为负'), z.string()])
-    .nullable()
-    .optional(),
+  amount: z.union([z.number(), z.string()]).nullable().optional(),
   customerId: z.string().trim().nullable().optional(),
   signedAt: dateStr.nullable().optional(),
   plannedStart: dateStr.nullable().optional(),
   plannedEnd: dateStr.nullable().optional(),
   priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'URGENT']).optional(),
+  // 项目状态开放直改（20260920）：操作人自由选择，不做流转限制
+  status: z.enum(['ACTIVE', 'ON_HOLD', 'COMPLETED', 'CANCELLED']).optional(),
 })
 
 type PatchBody = z.infer<typeof patchSchema>
 
-/** 数值/字符串统一转 Prisma 入参（amount 兼容字符串数字） */
-function toAmount(v: NonNullable<PatchBody['amount']>): number | string {
-  return typeof v === 'number' ? v : Number(v)
+/**
+ * PATCH 只读字段（fix-4②）：本 schema 非 strict（未声明字段原本被静默忽略），
+ * 以下字段显式 400——code 为唯一业务编号、isArchived/archivedAt 走归档专用接口
+ * （archive 权限）、templateId/createdBy 为创建期定死、actualEnd 由完工流程落库，
+ * 均不可经基本信息维护端点修改。
+ * 注：status 自 20260920 起开放（见上方 schema），由操作人自由设定。
+ */
+const PROJECT_READONLY_FIELDS = [
+  'id',
+  'code',
+  'isArchived',
+  'archivedAt',
+  'templateId',
+  'createdBy',
+  'createdAt',
+  'updatedAt',
+  'actualEnd',
+] as const
+
+/** 数值/字符串统一转 Prisma 入参（amount 兼容字符串数字；非数字容错为 null） */
+function toAmount(v: NonNullable<PatchBody['amount']>): number | null {
+  const n = typeof v === 'number' ? v : Number(v)
+  return Number.isFinite(n) ? n : null
+}
+
+/** 安全日期转换（20260920）：非法日期容错为 null，不再 400 */
+function toDateOrNull(v: string): Date | null {
+  const d = new Date(v)
+  return Number.isNaN(d.getTime()) ? null : d
 }
 
 export const PATCH = apiHandler<Ctx>(async (request: NextRequest, { params }) => {
@@ -141,6 +168,7 @@ export const PATCH = apiHandler<Ctx>(async (request: NextRequest, { params }) =>
   const raw = await request.json().catch(() => {
     throw ApiError.badRequest('请求体必须是 JSON')
   })
+  rejectReadonly(raw, PROJECT_READONLY_FIELDS)
   const body = patchSchema.parse(raw)
   if (Object.keys(body).length === 0) {
     throw ApiError.badRequest('没有可更新的字段')
@@ -166,16 +194,15 @@ export const PATCH = apiHandler<Ctx>(async (request: NextRequest, { params }) =>
     delete (body as Record<string, unknown>).contractNo
   }
 
+  // 20260920 容错化：客户主体不存在 → 忽略该字段（告警），不阻断更新
   if (body.customerId) {
     const org = await prisma.externalOrg.findUnique({
       where: { id: body.customerId },
       select: { id: true },
     })
-    if (!org) throw ApiError.badRequest('客户主体不存在')
-  }
-  if (body.plannedStart && body.plannedEnd) {
-    if (new Date(body.plannedStart) > new Date(body.plannedEnd)) {
-      throw ApiError.badRequest('计划开始日期不能晚于计划结束日期')
+    if (!org) {
+      console.warn(`[projects] 客户主体不存在，已忽略：${body.customerId}`)
+      delete (body as Record<string, unknown>).customerId
     }
   }
 
@@ -192,11 +219,12 @@ export const PATCH = apiHandler<Ctx>(async (request: NextRequest, { params }) =>
     'plannedStart',
     'plannedEnd',
     'priority',
+    'status',
   ]
   for (const f of fieldMap) {
     if (body[f] !== undefined) {
       const v = body[f] as string | null
-      data[f] = DATE_FIELDS.has(f) ? (v === null ? null : new Date(v)) : v
+      data[f] = DATE_FIELDS.has(f) ? (v === null ? null : toDateOrNull(v)) : v
       detail[f] = [project[f as keyof typeof project] ?? null, v]
     }
   }
@@ -205,7 +233,7 @@ export const PATCH = apiHandler<Ctx>(async (request: NextRequest, { params }) =>
     data.amount = v
     detail.amount = [
       project.amount === null ? null : Number(project.amount),
-      body.amount === null ? null : Number(toAmount(body.amount)),
+      v,
     ]
   }
 

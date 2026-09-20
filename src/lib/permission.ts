@@ -34,7 +34,13 @@
  */
 
 import { prisma } from './prisma'
-import type { Prisma, ResType, FileScope } from '@prisma/client'
+import type { Prisma, FileScope } from '@prisma/client'
+
+/**
+ * 资源类型（2026-09-02 评测 fix-2：ResType enum 已随 ResourcePermission 表移除，
+ * 此处保留本地字面量联合，权限语义不变——仅去掉未接线的 ACL grant 合并）
+ */
+type ResType = 'PROJECT' | 'PHASE' | 'TASK' | 'FILE_FOLDER' | 'FILE_REQ'
 
 // ───────────────────────────── 类型与常量 ─────────────────────────────
 
@@ -199,27 +205,6 @@ function parseScopeRefs(raw: unknown): ScopeRefs {
   return { userIds, deptIds }
 }
 
-/** ACL perms JSON → 命中集合（非法 JSON / 非对象一律视为无追加） */
-function parseAclPerms(raw: unknown): Partial<Record<Action, boolean>> {
-  if (raw === null || raw === undefined) return {}
-  let obj = raw
-  if (typeof raw === 'string') {
-    try {
-      obj = JSON.parse(raw)
-    } catch {
-      return {}
-    }
-  }
-  if (typeof obj !== 'object' || obj === null || Array.isArray(obj)) return {}
-  const out: Partial<Record<Action, boolean>> = {}
-  for (const [k, v] of Object.entries(obj as Record<string, unknown>)) {
-    if ((ACTIONS as readonly string[]).includes(k) && v === true) {
-      out[k as Action] = true
-    }
-  }
-  return out
-}
-
 /** 资源解析结果：统一拿到 projectId + 各类型基线判定所需字段 */
 interface ResolvedResource {
   projectId: string
@@ -233,6 +218,8 @@ interface ResolvedResource {
   /** TASK 专属 */
   task?: { phaseId: string | null; assigneeId: string | null }
   phase?: { ownerId: string | null }
+  /** FILE_FOLDER 专属（网盘化 20260830）：物化路径供祖先链 ACL 并集 */
+  folder?: { path: string }
 }
 
 async function resolveResource(res: Res): Promise<ResolvedResource | null> {
@@ -266,9 +253,10 @@ async function resolveResource(res: Res): Promise<ResolvedResource | null> {
     case 'FILE_FOLDER': {
       const catalog = await prisma.fileCatalog.findUnique({
         where: { id: res.id },
-        select: { projectId: true },
+        select: { projectId: true, path: true },
       })
-      return catalog ? { projectId: catalog.projectId } : null
+      if (!catalog) return null
+      return { projectId: catalog.projectId, folder: { path: catalog.path } }
     }
     case 'FILE_REQ': {
       const req = await prisma.fileRequirement.findUnique({
@@ -328,27 +316,6 @@ interface PermissionContext {
   memberRole: string | null
 }
 
-/** ACL 主体匹配：USER=本人；DEPARTMENT=本部门；ROLE=项目角色名或全局角色名 */
-function principalMatch(
-  principalType: string,
-  principalId: string,
-  ctx: PermissionContext,
-): boolean {
-  switch (principalType) {
-    case 'USER':
-      return principalId === ctx.user.id
-    case 'DEPARTMENT':
-      return ctx.user.departmentId !== null && principalId === ctx.user.departmentId
-    case 'ROLE':
-      return (
-        (ctx.memberRole !== null && principalId === ctx.memberRole) ||
-        principalId === ctx.user.role
-      )
-    default:
-      return false
-  }
-}
-
 /** 核心合成：算出某用户对某资源的完整权限集合（8 键） */
 async function computePerms(
   userId: string,
@@ -398,7 +365,18 @@ async function computePerms(
   if (member) {
     grant(perms, VIEW_ONLY) // MEMBER/VIEWER → view（所有项目成员底线）
     if (member.role === 'MANAGER') grant(perms, ['edit', 'assign'])
+    // 20260914 owner: MEMBER can create tasks (assign); VIEWER stays read-only
+    else if (member.role === 'MEMBER') grant(perms, ['assign'])
     if (member.role === 'OWNER') grant(perms, ACTIONS) // 项目内全允许
+    // ── 网盘化（20260830-drive-war）：FILE_FOLDER 基线扩展 ──
+    // 目录是容器不是交付物：MEMBER/MANAGER 需能建目录/传文件/改名/移动/下载（intent C1 用户目录自由），
+    // delete（整树入回收站）留给 MANAGER/OWNER；VIEWER 仍只读。（MANAGER 项目基线本无 upload，此处补齐）
+    // 20260908 生产审计 P1-1：原实现把 MEMBER 与 MANAGER 一视同仁只给 upload/edit/download，
+    // 与本节注释及 drive.ts 口径矛盾，导致全平台 65/66 个项目（无 OWNER 的项目）无人能删目录。
+    if (res.type === 'FILE_FOLDER') {
+      if (member.role === 'MANAGER') grant(perms, ['upload', 'edit', 'download', 'delete'])
+      else if (member.role === 'MEMBER') grant(perms, ['upload', 'edit', 'download'])
+    }
   }
 
   // 阶段负责人 / 任务负责人（与成员身份可叠加）
@@ -438,19 +416,9 @@ async function computePerms(
     grant(perms, ['view', 'upload', 'download'])
   }
 
-  // ── 步骤 3：资源 ACL 合并（∪ 追加授权；不设减权）──
-  const acls = await prisma.resourcePermission.findMany({
-    where: { resourceType: res.type, resourceId: res.id },
-    select: { principalType: true, principalId: true, perms: true },
-  })
-  for (const acl of acls) {
-    if (!principalMatch(acl.principalType, acl.principalId, ctx)) continue
-    const granted = parseAclPerms(acl.perms)
-    if (granted.approve === true) designatedReviewer = true
-    for (const action of ACTIONS) {
-      if (granted[action] === true) perms[action] = true
-    }
-  }
+  // ── 步骤 3（已移除）：资源 ACL grant 合并 ──
+  // 2026-09-02 评测 fix-2：ResourcePermission 表从未接线（生产 0 行），死代码移除。
+  // 权限语义回落到：全局角色 + 项目成员 + 负责人加成 + 范围终审（黑盒实测零越权即此路径）。
 
   // ── 归档终审：归档项目只读（非 ADMIN 仅保留 view/download）──
   if (project.isArchived) {
@@ -510,7 +478,9 @@ export async function requireCan(
   if (!(await can(userId, action, res))) {
     throw new ApiError(
       403,
-      `无权执行 ${action}（资源 ${res.type}:${res.id}）`,
+      `无权执行 ${action}（资源 ${res.type}:${res.id}）。` +
+        '如需此权限：请确认您是该项目/阶段的负责人或 OWNER/MANAGER 成员；' +
+        '若不是，请联系项目负责人或系统管理员在「组织架构/项目成员」中为您分配角色',
       'FORBIDDEN',
     )
   }
@@ -599,31 +569,7 @@ export async function visibleRequirementFilter(
     or.push({ OR: ownedPairs.map((p) => ({ projectId: p.projectId, phaseCode: p.code })) })
   }
 
-  // (b) ACL 授 approve 豁免：经 resourcePermission 被授 approve 的 FILE_REQ 条目
-  //     （复用上方 memberships 的 role；ROLE 匹配收集「所有项目 memberRole ∪ 全局角色」，略宽但安全）
-  const roleIds = Array.from(
-    new Set([user.role, ...memberships.map((m) => m.role)]),
-  )
-  const aclOr: Prisma.ResourcePermissionWhereInput[] = [
-    { principalType: 'USER', principalId: userId },
-  ]
-  if (user.departmentId) {
-    aclOr.push({ principalType: 'DEPARTMENT', principalId: user.departmentId })
-  }
-  if (roleIds.length) {
-    aclOr.push({ principalType: 'ROLE', principalId: { in: roleIds } })
-  }
-  const aclReqs = await prisma.resourcePermission.findMany({
-    where: {
-      resourceType: 'FILE_REQ',
-      perms: { path: ['approve'], equals: true },
-      OR: aclOr,
-    },
-    select: { resourceId: true },
-  })
-  if (aclReqs.length > 0) {
-    or.push({ id: { in: aclReqs.map((r) => r.resourceId) } })
-  }
+  // (b) ACL 授 approve 豁免（2026-09-02 评测 fix-2：grant 表未接线，死代码移除）
 
   return { OR: or }
 }
@@ -679,7 +625,7 @@ export async function batchPermsOf(
   )
 
   // 批量预取
-  const [projects, members, taskPhases, reqPhases, acls] = await Promise.all([
+  const [projects, members, taskPhases, reqPhases] = await Promise.all([
     prisma.project.findMany({
       where: { id: { in: projectIds } },
       select: { id: true, isArchived: true },
@@ -705,25 +651,12 @@ export async function batchPermsOf(
           select: { projectId: true, code: true, ownerId: true },
         })
       : Promise.resolve([]),
-    prisma.resourcePermission.findMany({
-      where: {
-        resourceType: { in: ['TASK', 'FILE_REQ'] },
-        resourceId: { in: items.map((i) => i.id) },
-      },
-      select: { resourceType: true, resourceId: true, principalType: true, principalId: true, perms: true },
-    }),
   ])
 
   const projectById = new Map(projects.map((p) => [p.id, p]))
   const memberByProject = new Map(members.map((m) => [m.projectId, m.role]))
   const phaseOwnerByTask = new Map(taskPhases.map((p) => [p.id, p.ownerId]))
   const phaseOwnerByReqKey = new Map(reqPhases.map((p) => [`${p.projectId}:${p.code}`, p.ownerId]))
-  const aclByRes = new Map<string, typeof acls>()
-  for (const a of acls) {
-    const arr = aclByRes.get(a.resourceId) ?? []
-    arr.push(a)
-    aclByRes.set(a.resourceId, arr)
-  }
 
   for (const it of items) {
     const perms = blankPerms()
@@ -751,6 +684,7 @@ export async function batchPermsOf(
     if (memberRole) {
       grant(perms, VIEW_ONLY)
       if (memberRole === 'MANAGER') grant(perms, ['edit', 'assign'])
+      else if (memberRole === 'MEMBER') grant(perms, ['assign']) // 20260914 member can create tasks
       if (memberRole === 'OWNER') grant(perms, ACTIONS)
     }
 
@@ -775,15 +709,7 @@ export async function batchPermsOf(
       }
     }
 
-    // ACL 合并
-    for (const acl of aclByRes.get(it.id) ?? []) {
-      if (!principalMatch(acl.principalType, acl.principalId, ctx)) continue
-      const granted = parseAclPerms(acl.perms)
-      if (granted.approve === true) designatedReviewer = true
-      for (const action of ACTIONS) {
-        if (granted[action] === true) perms[action] = true
-      }
-    }
+    // ACL 合并（2026-09-02 评测 fix-2：grant 表未接线，死代码移除）
 
     // 归档只读
     if (project.isArchived) {

@@ -180,6 +180,7 @@ export const PATCH = apiHandler<Ctx>(async (request: NextRequest, { params }) =>
                 create: full.items.map((it) => ({
                   name: it.name,
                   spec: it.spec,
+                  param: it.param ?? null, // ★ 2026-08-25 字段统一：参数不再丢弃
                   brand: it.brand,
                   quantity: it.quantity,
                   unit: it.unit,

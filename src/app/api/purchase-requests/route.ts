@@ -17,7 +17,11 @@ import {
   requireAuth,
   ApiError,
 } from '@/lib/api-helpers'
-import { visiblePurchaseRequestFilter } from '@/lib/data-visibility'
+import {
+  visiblePurchaseRequestFilter,
+  canViewPurchaseFinanceOf,
+  maskPurchaseFinance,
+} from '@/lib/data-visibility'
 import type { Prisma } from '@prisma/client'
 import { z } from 'zod'
 
@@ -28,10 +32,10 @@ export const dynamic = 'force-dynamic'
 const requestItemSchema = z.object({
   name: z.string().trim().min(1, '物料名称不能为空'),
   spec: z.string().trim().optional().nullable(),
+  param: z.string().trim().optional().nullable(), // ★ 2026-08-25 字段统一：参数分列（与 AI 工作台/订单一致）
   brand: z.string().trim().optional().nullable(),
   quantity: z.number().positive('数量必须大于 0'),
   unit: z.string().trim().min(1).default('件'),
-  targetPrice: z.number().nonnegative().optional().nullable(),
   remark: z.string().trim().optional().nullable(),
 })
 
@@ -99,7 +103,15 @@ export const GET = apiHandler(async (request: NextRequest) => {
     prisma.purchaseRequest.count({ where }),
   ])
 
-  return okPage(items, page, limit, total)
+  // ★ 20260908 生产审计 P1-2（同类缺陷一并加固）：列表原先直接返回原始行，
+  // 会把 targetPrice 等采购金额返回给无采购金额权限的用户；
+  // 详情接口已走 maskPurchaseFinance，此处与之对齐。
+  const finOk = await canViewPurchaseFinanceOf(user.userId, user.role)
+  const masked = items.map((it) =>
+    maskPurchaseFinance(it as unknown as Record<string, unknown>, finOk),
+  )
+
+  return okPage(masked, page, limit, total)
 })
 
 // ───────────────────────────── POST：创建 ─────────────────────────────
@@ -137,10 +149,10 @@ export const POST = apiHandler(async (request: NextRequest) => {
           create: body.items.map((it) => ({
             name: it.name,
             spec: it.spec ?? null,
+            param: it.param ?? null,
             brand: it.brand ?? null,
             quantity: it.quantity,
             unit: it.unit,
-            targetPrice: it.targetPrice ?? null,
             remark: it.remark ?? null,
           })),
         },

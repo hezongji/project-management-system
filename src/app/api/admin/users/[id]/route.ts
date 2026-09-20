@@ -100,7 +100,6 @@ export const DELETE = apiHandler(
       prisma.fileAccessLog.deleteMany({ where: { userId: target.id } }),
       prisma.conversationMember.deleteMany({ where: { userId: target.id } }),
       prisma.activityLog.deleteMany({ where: { userId: target.id } }),
-      prisma.resourcePermission.deleteMany({ where: { grantedById: target.id } }),
       prisma.account.deleteMany({ where: { userId: target.id } }),
       prisma.user.delete({ where: { id: target.id } }),
     ])

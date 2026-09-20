@@ -3,7 +3,7 @@
  *
  * 全系统心脏，P1 其余任务的地基。职责：
  *   1. instantiateProject(userId, body)：创建项目事务五动作
- *      ① 建 Project（编号 DEMO+签约年后两位+3位流水，按年从 001 起，作废编号不复用）
+ *      ① 建 Project（编号 YYGC+签约年后两位+3位流水，按年从 001 起，作废编号不复用）
  *      ② 按 TemplateStage 批量生成 Phase（ownerJobTitle→JobTitle 匹配组织内在职人员
  *         自动填 ownerId，多人取第一个在职的；匹配不到→null 并记入 pendingAssignment；
  *         stageOverrides[{order,ownerId,skip}] 可覆盖）
@@ -30,7 +30,7 @@
  *   - FileRequirement.reviewerId 实例化时不落死值（null），按 §7.7「审核人（默认阶段
  *     负责人）」运行时动态解析，避免阶段负责人变更后的数据不同步
  *   - 催办待办 ownerId 为 null 的条目 → 挂到项目负责人（ProjectMember OWNER）
- *   - 会话名 `${code} ${name}项目群`（§10.5 样例「DEMO25021 河南三期项目群」结构）
+ *   - 会话名 `${code} ${name}项目群`（§10.5 样例「YYGC25021 河南三期项目群」结构）
  *   - 「全部任务 DONE」中 CANCELLED 任务剔除出分母；无任务的阶段不自动 DONE
  *   - checklist 为 null / [] 视为「无检查项」即满足全勾条件
  *   - 创建者恒为 OWNER；body.members 中出现创建者时忽略其角色设置
@@ -143,11 +143,15 @@ type Tx = Prisma.TransactionClient
 
 // ───────────────────────────── 工具 ─────────────────────────────
 
-/** 解析日期字符串（YYYY-MM-DD 或 ISO）；非法值抛 400 */
-function toDate(field: string, value: string): Date {
+/**
+ * 解析日期字符串（YYYY-MM-DD 或 ISO）；非法值容错为 null（20260920 放开操作自由度：
+ * 不再因日期格式问题拦整个请求，调用方按 null 处理）
+ */
+function toDate(field: string, value: string): Date | null {
   const d = new Date(value)
   if (Number.isNaN(d.getTime())) {
-    throw new EngineError(400, `${field} 日期格式非法：${value}`)
+    console.warn(`[phase-engine] ${field} 日期格式非法，已按未填写处理：${value}`)
+    return null
   }
   return d
 }
@@ -180,7 +184,7 @@ export function phaseCodeOf(order: number): string {
 // ───────────────────────────── 项目编号生成（§7.4）─────────────────────────────
 
 /**
- * 生成下一个项目编号：DEMO + 签约年后两位 + 3位流水。
+ * 生成下一个项目编号：YYGC + 签约年后两位 + 3位流水。
  * - 年份取 signedAt（签约日期）；未传时用当前日期
  * - 按年从 001 起编，取该年已有最大流水 +1（作废 CANCELLED 编号计入，不覆盖不复用）
  * - 兼容超过 3 位的流水（正则取全段数字），越过 999 后自然扩位
@@ -192,7 +196,7 @@ export async function nextProjectCode(
 ): Promise<string> {
   const year = (signedAt ?? new Date()).getFullYear()
   const yy = String(year).slice(-2)
-  const prefix = `DEMO${yy}`
+  const prefix = `YYGC${yy}`
   const existing = await tx.project.findMany({
     where: { code: { startsWith: prefix } },
     select: { code: true },
@@ -247,14 +251,16 @@ export async function instantiateProject(
 
   return prisma.$transaction(
     async (tx) => {
-      // ── 前置校验（事务内，失败即整体回滚，库中无残留）──
-      if (body.customerId) {
+      // ── 前置处理（20260920 容错化：客户/编号/覆盖/成员问题只告警不拦截，保证创建不被打断）──
+      let customerId: string | null = body.customerId ?? null
+      if (customerId) {
         const customer = await tx.externalOrg.findUnique({
-          where: { id: body.customerId },
+          where: { id: customerId },
           select: { id: true, name: true },
         })
         if (!customer) {
-          throw new EngineError(400, `客户主体不存在：${body.customerId}`)
+          console.warn(`[phase-engine] 客户主体不存在，已忽略：${customerId}`)
+          customerId = null
         }
       }
 
@@ -274,28 +280,27 @@ export async function instantiateProject(
         throw new EngineError(400, `流程模板「${template.name}」没有任何阶段，无法实例化`)
       }
 
-      // 编号：显式传入则校验唯一；省略则按签约年自动生成
+      // 编号：显式传入则校验唯一（20260920 放开格式限制——编号由操作人自定，仅查重）；
+      // 省略则按签约年自动生成
       const signedAt = body.signedAt ? toDate('signedAt', body.signedAt) : null
       let code = body.code?.trim() || ''
       if (code) {
-        if (!/^DEMO\d{2}\d{3,}$/.test(code)) {
-          throw new EngineError(400, '项目编号格式应为 DEMO+签约年后两位+流水（如 DEMO26001）')
-        }
         const dup = await tx.project.findUnique({ where: { code } })
         if (dup) throw new EngineError(409, `项目编号 ${code} 已存在`, 'CONFLICT')
       } else {
         code = await nextProjectCode(tx, signedAt)
       }
 
-      // stageOverrides 索引（order → 覆盖配置）
+      // stageOverrides 索引（order → 覆盖配置）；非法项跳过不拦截（20260920）
       const overrideByOrder = new Map<number, StageOverride>()
       for (const ov of body.stageOverrides ?? []) {
         if (!Number.isInteger(ov.order) || ov.order < 1) {
-          throw new EngineError(400, `stageOverrides.order 非法：${ov.order}`)
+          console.warn(`[phase-engine] stageOverrides.order 非法，已跳过：${ov.order}`)
+          continue
         }
         overrideByOrder.set(ov.order, ov)
       }
-      // override 指定的负责人必须真实存在且在职
+      // override 指定的负责人若不存在/已离职 → 忽略该指定（回退岗位匹配），不拦截（20260920）
       for (const ov of Array.from(overrideByOrder.values())) {
         if (ov.ownerId) {
           const u = await tx.user.findUnique({
@@ -303,7 +308,8 @@ export async function instantiateProject(
             select: { id: true, isActive: true },
           })
           if (!u || !u.isActive) {
-            throw new EngineError(400, `阶段 ${phaseCodeOf(ov.order)} 覆盖指定的负责人不存在或已离职`)
+            console.warn(`[phase-engine] 阶段 ${phaseCodeOf(ov.order)} 覆盖负责人不存在/离职，已忽略：${ov.ownerId}`)
+            delete ov.ownerId
           }
         }
       }
@@ -320,7 +326,7 @@ export async function instantiateProject(
             body.amount === undefined || body.amount === null || body.amount === ''
               ? null
               : new Prisma.Decimal(body.amount as string | number),
-          customerId: body.customerId ?? null,
+          customerId,
           signedAt,
           plannedStart: body.plannedStart ? toDate('plannedStart', body.plannedStart) : null,
           plannedEnd: body.plannedEnd ? toDate('plannedEnd', body.plannedEnd) : null,
@@ -458,7 +464,11 @@ export async function instantiateProject(
           where: { id: m.userId },
           select: { id: true },
         })
-        if (!exists) throw new EngineError(400, `项目成员不存在：${m.userId}`)
+        // 20260920 容错化：成员不存在 → 跳过该成员（告警），不阻断整个项目创建
+        if (!exists) {
+          console.warn(`[phase-engine] 项目成员不存在，已跳过：${m.userId}`)
+          continue
+        }
         if (memberSeen.has(m.userId)) continue
         await tx.projectMember.create({
           data: {
@@ -638,10 +648,14 @@ export async function onTaskChanged(taskId: string): Promise<TaskLinkageResult> 
       let toDone = false
 
       // 规则 4：progress = DONE 任务完成率
-      const progress = effective.length > 0
-        ? Math.round((doneCount / effective.length) * 100)
-        : phase.progress
-      if (progress !== phase.progress) data.progress = progress
+      // DONE/SKIPPED 阶段的进度由操作人员确认（PATCH 置 100/保持），
+      // 任务后续变动不得回算覆盖，保证状态与进度展示同步
+      if (phase.status !== 'DONE' && phase.status !== 'SKIPPED') {
+        const progress = effective.length > 0
+          ? Math.round((doneCount / effective.length) * 100)
+          : phase.progress
+        if (progress !== phase.progress) data.progress = progress
+      }
 
       // 规则 1：任一子任务开始 → IN_PROGRESS + actualStart（状态只前进）
       if (

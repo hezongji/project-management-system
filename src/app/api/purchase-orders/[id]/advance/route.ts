@@ -106,7 +106,19 @@ export const PATCH = apiHandler(async (request: NextRequest, { params }: { param
 
   // ★ 事务：状态推进 + 副作用 + 通知
   const result = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-    const from = order.status
+    // ★ 并发安全（20260908 生产审计 P0-1 / P2-1）：
+    // 事务外读到的 order.status 可能已过期（两个并发请求都通过白名单校验）。
+    // 这里对订单行加 FOR UPDATE 锁并基于最新状态重新校验，避免重复副作用
+    // （并发重复付款、并发重复下单/发货）。
+    await tx.$queryRaw`SELECT id FROM "PurchaseOrder" WHERE id = ${id} FOR UPDATE`
+    const fresh = await tx.purchaseOrder.findUnique({ where: { id }, select: { status: true } })
+    if (!fresh) throw ApiError.notFound('订单不存在')
+    if (fresh.status !== order.status && !ORDER_TRANSITIONS[fresh.status].includes(def.to)) {
+      throw ApiError.badRequest(
+        `订单状态已被并发操作变更为「${fresh.status}」，无法推进到「${def.to}」`,
+      )
+    }
+    const from = fresh.status
     const to = def.to
     const now = new Date()
 

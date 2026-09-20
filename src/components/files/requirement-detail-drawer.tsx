@@ -10,7 +10,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { FileText, Loader2, ShieldCheck, Sparkles, Trash2, X } from 'lucide-react'
+import { BellRing, FileText, Loader2, ShieldCheck, Sparkles, Trash2, X } from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -59,6 +59,9 @@ export function RequirementDetailDrawer({
   const [reviewBusy, setReviewBusy] = useState(false)
   // ★ 删除工程第 4 棒：条目删除中状态
   const [requirementDeleting, setRequirementDeleting] = useState(false)
+  // ★ 催办（fix-3）：请求中 / 已催办（按钮置灰；服务端 24h 频控终审）
+  const [urgeBusy, setUrgeBusy] = useState(false)
+  const [urged, setUrged] = useState(false)
   // ★ 删除工程第 4 棒：当前用户（行级删除权限近似显示，服务端终审）
   const { data: me } = useQuery({
     queryKey: ['auth-me'],
@@ -97,9 +100,11 @@ export function RequirementDetailDrawer({
     return () => window.removeEventListener('keydown', onKey)
   }, [item, onClose])
 
-  // 切换条目时同步版本数组（按 version 倒序，最新在前）
+  // 切换条目时同步版本数组（按 version 倒序，最新在前）+ 重置催办态（fix-3）
   useEffect(() => {
     setFiles([...(item?.files ?? [])].sort((a, b) => b.version - a.version))
+    setUrged(false)
+    setUrgeBusy(false)
   }, [item])
 
   const handleUploaded = useCallback(
@@ -201,6 +206,27 @@ export function RequirementDetailDrawer({
     }
   }, [item, toast, onChanged, onClose])
 
+  // 催办（fix-3）：催负责人尽快提交（未提交 WAITING + 有负责人 + 非负责人本人；服务端终审 + 24h 频控）
+  const handleUrge = useCallback(async () => {
+    if (!item || urgeBusy || urged) return
+    setUrgeBusy(true)
+    try {
+      await api.post(`/file-requirements/${item.id}/urge`)
+      setUrged(true)
+      toast({
+        title: '已催办',
+        description: `已通知「${item.owner?.name ?? '负责人'}」尽快提交「${item.name}」`,
+      })
+    } catch (err: unknown) {
+      const msg =
+        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+        (err as Error).message
+      toast({ title: '催办失败', description: msg, variant: 'destructive' })
+    } finally {
+      setUrgeBusy(false)
+    }
+  }, [item, toast, urgeBusy, urged])
+
   const doReview = useCallback(
     async (action: 'approve' | 'reject') => {
       setReviewBusy(true)
@@ -233,6 +259,9 @@ export function RequirementDetailDrawer({
     !!me && item.status === 'WAITING' && (isAdmin || item.ownerId === me.id || item.reviewerId === me.id)
   const canDeleteFile = (f: FileVersionDto) =>
     !!me && (isAdmin || f.uploadedById === me.id || item.reviewerId === me.id)
+  // 催办（fix-3）：未提交 + 有负责人 + 当前用户非负责人本人（近似显隐，服务端可见性/频控终审）
+  const canUrge =
+    item.status === 'WAITING' && !!item.ownerId && !!me && item.ownerId !== me.id
 
   return (
     <div className="fixed inset-0 z-50">
@@ -300,6 +329,23 @@ export function RequirementDetailDrawer({
                   {aiBusy ? 'AI 解读中…' : 'AI 解读'}
                 </Button>
                 <FileUploadButton requirementId={item.id} canUpload={canUpload} onUploaded={handleUploaded} />
+                {/* 催办（fix-3）：成功后置灰「已催办」（服务端 24h 频控终审） */}
+                {canUrge && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={urgeBusy || urged}
+                    onClick={handleUrge}
+                    title={`催「${item.owner?.name ?? '负责人'}」尽快提交（24 小时内限催一次）`}
+                  >
+                    {urgeBusy ? (
+                      <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <BellRing className="mr-1 h-3.5 w-3.5 text-amber-600" />
+                    )}
+                    {urged ? '已催办' : '催办'}
+                  </Button>
+                )}
                 {canDeleteRequirement && (
                   <Button
                     variant="outline"
