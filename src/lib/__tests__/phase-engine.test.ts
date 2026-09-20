@@ -217,7 +217,7 @@ describe('B. instantiateProject 五动作（默认 20 步模板）', () => {
       Array.from({ length: 20 }, (_, i) => `PH${String(i + 1).padStart(2, '0')}`),
     )
     expect(phases.every((p) => p.status === 'NOT_STARTED')).toBe(true)
-    expect(phases[0].name).toBe('商务拜访')
+    expect(phases[0].name).toBe('商务')
     expect(phases[19].name).toBe('项目归档')
     expect(phases.every((p) => p.progress === 0)).toBe(true)
   })
@@ -251,7 +251,7 @@ describe('B. instantiateProject 五动作（默认 20 步模板）', () => {
       orderBy: { order: 'asc' },
     })
     expect(catalogs).toHaveLength(20)
-    expect(catalogs[0].name).toBe('01-商务拜访')
+    expect(catalogs[0].name).toBe('01-商务')
     expect(catalogs[0].phaseCode).toBe('PH01')
     expect(catalogs[4].name).toBe('05-电气设计')
     expect(catalogs[4].phaseCode).toBe('PH05')
@@ -526,7 +526,7 @@ describe('F. onTaskChanged 状态联动四规则 + progress 回写', () => {
   let ph02Id: string // 方案设计（checklist 实验组）
   let ph04Id: string // 电气设计（催办实验组）
   let ph05Id: string // 采购（CANCELLED 实验组）
-  let ph01Id: string // 商务拜访（canMarkPhaseDone 实验组）
+  let ph01Id: string // 商务（canMarkPhaseDone 实验组）
   let ph04TaskAId: string // PH04 首个任务（F1 建，F2 复用）
   let taskSeq = 0
 

@@ -28,7 +28,7 @@ type Deliverable = { name: string; required: boolean; purpose: string; scope: st
 const STAGES_20: { order: number; name: string; ownerJobTitle: string; deliverables: Deliverable[] }[] = [
   {
     order: 1,
-    name: '商务拜访',
+    name: '商务',
     ownerJobTitle: '商务经理',
     deliverables: [
       { name: '拜访记录', required: true, purpose: '存档', scope: 'PUBLIC' },

@@ -10,26 +10,34 @@
  *   - 无关键引用才物理删除
  */
 
-import { NextRequest } from 'next/server'
-import { prisma } from '@/lib/prisma'
-import { apiHandler, ok, ApiError } from '@/lib/api-helpers'
-import { requireAdmin } from '@/lib/admin'
+import { NextRequest } from "next/server";
+import { prisma } from "@/lib/prisma";
+import { apiHandler, ok, ApiError } from "@/lib/api-helpers";
+import { requireAdmin } from "@/lib/admin";
+import { emitEntityChanged } from "@/lib/entity-sync";
 
-export const dynamic = 'force-dynamic'
+export const dynamic = "force-dynamic";
 
 export const DELETE = apiHandler(
-  async (request: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
-  const { id } = await params
-    await requireAdmin(request)
+  async (
+    request: NextRequest,
+    { params }: { params: Promise<{ id: string }> },
+  ) => {
+    const { id } = await params;
+    await requireAdmin(request);
 
-    const target = await prisma.user.findUnique({ where: { id: id } })
-    if (!target) throw ApiError.notFound('用户不存在')
+    const target = await prisma.user.findUnique({ where: { id: id } });
+    if (!target) throw ApiError.notFound("用户不存在");
 
     // 防锁死：最后一个 ADMIN 不可删除
-    if (target.role === 'ADMIN') {
-      const adminCount = await prisma.user.count({ where: { role: 'ADMIN', isActive: true } })
+    if (target.role === "ADMIN") {
+      const adminCount = await prisma.user.count({
+        where: { role: "ADMIN", isActive: true },
+      });
       if (adminCount <= 1) {
-        throw ApiError.badRequest('系统至少需保留一名 ADMIN，无法删除最后一名管理员')
+        throw ApiError.badRequest(
+          "系统至少需保留一名 ADMIN，无法删除最后一名管理员",
+        );
       }
     }
 
@@ -70,7 +78,7 @@ export const DELETE = apiHandler(
           ],
         },
       }),
-    ])
+    ]);
 
     const refTotal =
       projectMemberCount +
@@ -84,12 +92,12 @@ export const DELETE = apiHandler(
       requirementReviewerCount +
       revisionCount +
       annotationCount +
-      expenseRefCount
+      expenseRefCount;
 
     if (refTotal > 0) {
       throw ApiError.badRequest(
-        `该用户存在 ${refTotal} 条业务引用（项目成员/任务/文件/费用等），无法删除，请改用「停用」保留历史数据`
-      )
+        `该用户存在 ${refTotal} 条业务引用（项目成员/任务/文件/费用等），无法删除，请改用「停用」保留历史数据`,
+      );
     }
 
     // ── 事务：级联清理历史痕迹 → 物理删除 ──
@@ -102,8 +110,11 @@ export const DELETE = apiHandler(
       prisma.activityLog.deleteMany({ where: { userId: target.id } }),
       prisma.account.deleteMany({ where: { userId: target.id } }),
       prisma.user.delete({ where: { id: target.id } }),
-    ])
+    ]);
 
-    return ok({ id: target.id, name: target.name }, '用户已删除')
-  }
-)
+    // 数据同步根治（WP6）：用户删除成功 → 广播 entity:changed
+    await emitEntityChanged("user", target.id);
+
+    return ok({ id: target.id, name: target.name }, "用户已删除");
+  },
+);

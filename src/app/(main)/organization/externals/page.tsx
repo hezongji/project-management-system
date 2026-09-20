@@ -1,4 +1,4 @@
-'use client'
+"use client";
 
 /**
  * /organization/externals 外部主体 —— 依据《开发文档-项目管理系统重构》§7.2、§10.4、§10.7
@@ -7,9 +7,9 @@
  * 联系人管理 Dialog；ADMIN 增删改 + external-orgs.xlsx 导入（模板下载/试运行/错误行报告）+ 导出。
  */
 
-import * as React from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ColumnDef } from '@tanstack/react-table'
+import * as React from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ColumnDef } from "@tanstack/react-table";
 import {
   Building,
   Contact as ContactIcon,
@@ -25,16 +25,16 @@ import {
   Trash2,
   Upload,
   Users2,
-} from 'lucide-react'
+} from "lucide-react";
 
-import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Textarea } from '@/components/ui/textarea'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { DataTable, TablePagination } from '@/components/ui/data-table'
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { DataTable, TablePagination } from "@/components/ui/data-table";
 import {
   Dialog,
   DialogContent,
@@ -42,16 +42,16 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog'
+} from "@/components/ui/dialog";
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/components/ui/select'
-import { useToast } from '@/components/ui/use-toast'
-import { ImportResultDialog } from '@/components/organization/import-result-dialog'
+} from "@/components/ui/select";
+import { useToast } from "@/components/ui/use-toast";
+import { ImportResultDialog } from "@/components/organization/import-result-dialog";
 import {
   OrgService,
   ORG_TYPE_LABEL_MAP,
@@ -59,107 +59,123 @@ import {
   ExternalOrgTypeLabel,
   ExternalContact,
   ImportResult,
-} from '@/services/org'
-import { ApiError } from '@/services/api'
-import { downloadOrgsTemplate, exportOrgs } from '@/lib/excel-templates'
-import { useAuthStore } from '@/store/auth'
-import { ExternalOrgScopeConfig } from '@/components/settings/external-org-scope-config'
-import { globalConfirm } from '@/lib/global-confirm'
+} from "@/services/org";
+import { ApiError } from "@/services/api";
+import { downloadOrgsTemplate, exportOrgs } from "@/lib/excel-templates";
+import { useAuthStore } from "@/store/auth";
+import { ExternalOrgScopeConfig } from "@/components/settings/external-org-scope-config";
+import { globalConfirm } from "@/lib/global-confirm";
 
 const TYPE_TABS: Array<{ value: ExternalOrgTypeLabel; label: string }> = [
-  { value: 'CUSTOMER', label: '客户' },
-  { value: 'SUPPLIER', label: '供应商' },
-  { value: 'OUTSOURCER', label: '外协' },
-  { value: 'CONTRACTOR', label: '外包商' },
-  { value: 'OTHER', label: '其他' },
-]
+  { value: "CUSTOMER", label: "客户" },
+  { value: "SUPPLIER", label: "供应商" },
+  { value: "OUTSOURCER", label: "外协" },
+  { value: "CONTRACTOR", label: "外包商" },
+  { value: "OTHER", label: "其他" },
+];
 
 // ───────────────────────────── 主体表单 ─────────────────────────────
 
 interface OrgForm {
-  id?: string
-  name: string
-  type: ExternalOrgTypeLabel
-  phone: string
-  address: string
-  remark: string
+  id?: string;
+  name: string;
+  type: ExternalOrgTypeLabel;
+  phone: string;
+  address: string;
+  remark: string;
 }
 
-const EMPTY_ORG: OrgForm = { name: '', type: 'CUSTOMER', phone: '', address: '', remark: '' }
+const EMPTY_ORG: OrgForm = {
+  name: "",
+  type: "CUSTOMER",
+  phone: "",
+  address: "",
+  remark: "",
+};
 
 // ───────────────────────────── 联系人表单 ─────────────────────────────
 
 interface ContactForm {
-  id?: string
-  name: string
-  title: string
-  phone: string
-  email: string
+  id?: string;
+  name: string;
+  title: string;
+  phone: string;
+  email: string;
 }
 
-const EMPTY_CONTACT: ContactForm = { name: '', title: '', phone: '', email: '' }
+const EMPTY_CONTACT: ContactForm = {
+  name: "",
+  title: "",
+  phone: "",
+  email: "",
+};
 
 export default function ExternalsPage() {
   // 仅 ADMIN 可见（权限 V2 2026-08-21：组织架构整体并入管理模块）
   // hooks 全部前置，无权限早退后移（rules-of-hooks：条件 return 不得早于 hook 调用）
-  const user = useAuthStore((s) => s.user)
-  const isAdmin = user?.role === 'ADMIN'
-  const { toast } = useToast()
-  const queryClient = useQueryClient()
+  const user = useAuthStore((s) => s.user);
+  const isAdmin = user?.role === "ADMIN";
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
 
-  const [type, setType] = React.useState<ExternalOrgTypeLabel>('CUSTOMER')
-  const [q, setQ] = React.useState('')
-  const [debouncedQ, setDebouncedQ] = React.useState('')
-  const [page, setPage] = React.useState(1)
-  const limit = 20
+  const [type, setType] = React.useState<ExternalOrgTypeLabel>("CUSTOMER");
+  const [q, setQ] = React.useState("");
+  const [debouncedQ, setDebouncedQ] = React.useState("");
+  const [page, setPage] = React.useState(1);
+  const limit = 20;
 
   React.useEffect(() => {
     const t = setTimeout(() => {
-      setDebouncedQ(q)
-      setPage(1)
-    }, 350)
-    return () => clearTimeout(t)
-  }, [q])
+      setDebouncedQ(q);
+      setPage(1);
+    }, 350);
+    return () => clearTimeout(t);
+  }, [q]);
 
-  React.useEffect(() => setPage(1), [type])
+  React.useEffect(() => setPage(1), [type]);
 
   const { data, isLoading } = useQuery({
-    queryKey: ['external-orgs', type, debouncedQ, page],
-    queryFn: () => OrgService.getExternalOrgs({ type, q: debouncedQ, page, limit }),
-  })
+    queryKey: ["external-orgs", type, debouncedQ, page],
+    queryFn: () =>
+      OrgService.getExternalOrgs({ type, q: debouncedQ, page, limit }),
+  });
 
   // 主体表单
-  const [orgFormOpen, setOrgFormOpen] = React.useState(false)
-  const [orgForm, setOrgForm] = React.useState<OrgForm>(EMPTY_ORG)
-  const [saving, setSaving] = React.useState(false)
+  const [orgFormOpen, setOrgFormOpen] = React.useState(false);
+  const [orgForm, setOrgForm] = React.useState<OrgForm>(EMPTY_ORG);
+  const [saving, setSaving] = React.useState(false);
   // 外部主体类型可见性配置弹窗（2026-08-21 权限 V2.1）
-  const [scopeOpen, setScopeOpen] = React.useState(false)
+  const [scopeOpen, setScopeOpen] = React.useState(false);
 
   // 联系人
-  const [contactsOrg, setContactsOrg] = React.useState<ExternalOrg | null>(null)
-  const [contactFormOpen, setContactFormOpen] = React.useState(false)
-  const [contactForm, setContactForm] = React.useState<ContactForm>(EMPTY_CONTACT)
+  const [contactsOrg, setContactsOrg] = React.useState<ExternalOrg | null>(
+    null,
+  );
+  const [contactFormOpen, setContactFormOpen] = React.useState(false);
+  const [contactForm, setContactForm] =
+    React.useState<ContactForm>(EMPTY_CONTACT);
 
   // 导入
-  const [importResult, setImportResult] = React.useState<ImportResult | null>(null)
-  const [importing, setImporting] = React.useState(false)
-  const [dryRun, setDryRun] = React.useState(true)
-  const fileRef = React.useRef<HTMLInputElement>(null)
+  const [importResult, setImportResult] = React.useState<ImportResult | null>(
+    null,
+  );
+  const [importing, setImporting] = React.useState(false);
+  const [dryRun, setDryRun] = React.useState(true);
+  const fileRef = React.useRef<HTMLInputElement>(null);
 
   const { data: contacts } = useQuery({
-    queryKey: ['contacts', contactsOrg?.id],
+    queryKey: ["contacts", contactsOrg?.id],
     queryFn: () => OrgService.getContacts(contactsOrg!.id),
     enabled: !!contactsOrg,
-  })
-
+  });
 
   // ───────────── 表格列 ─────────────
 
   const columns = React.useMemo<ColumnDef<ExternalOrg, unknown>[]>(
     () => [
       {
-        accessorKey: 'name',
-        header: '主体名称',
+        accessorKey: "name",
+        header: "主体名称",
         cell: ({ row }) => (
           <div className="min-w-[160px]">
             <span className="font-medium">{row.original.name}</span>
@@ -172,34 +188,43 @@ export default function ExternalsPage() {
         ),
       },
       {
-        accessorKey: 'type',
-        header: '类型',
-        cell: ({ row }) => <Badge variant="secondary">{ORG_TYPE_LABEL_MAP[row.original.type]}</Badge>,
+        accessorKey: "type",
+        header: "类型",
+        cell: ({ row }) => (
+          <Badge variant="secondary">
+            {ORG_TYPE_LABEL_MAP[row.original.type]}
+          </Badge>
+        ),
       },
       {
-        id: 'contacts',
-        header: '联系人',
+        id: "contacts",
+        header: "联系人",
         cell: ({ row }) => {
-          const cs = row.original.contacts ?? []
-          if (cs.length === 0) return <span className="text-muted-foreground">—</span>
+          const cs = row.original.contacts ?? [];
+          if (cs.length === 0)
+            return <span className="text-muted-foreground">—</span>;
           return (
             <button
               className="text-left text-primary hover:underline"
               onClick={(e) => {
-                e.stopPropagation()
-                setContactsOrg(row.original)
+                e.stopPropagation();
+                setContactsOrg(row.original);
               }}
             >
               {cs[0].name}
-              {cs[0].title ? `（${cs[0].title}）` : ''}
-              {cs.length > 1 && <span className="ml-1 text-muted-foreground">+{cs.length - 1}</span>}
+              {cs[0].title ? `（${cs[0].title}）` : ""}
+              {cs.length > 1 && (
+                <span className="ml-1 text-muted-foreground">
+                  +{cs.length - 1}
+                </span>
+              )}
             </button>
-          )
+          );
         },
       },
       {
-        accessorKey: 'phone',
-        header: '电话',
+        accessorKey: "phone",
+        header: "电话",
         cell: ({ row }) => (
           <span className="whitespace-nowrap text-muted-foreground">
             {row.original.phone ? (
@@ -208,33 +233,36 @@ export default function ExternalsPage() {
                 {row.original.phone}
               </span>
             ) : (
-              '—'
+              "—"
             )}
           </span>
         ),
       },
       {
-        accessorKey: 'remark',
-        header: '备注',
+        accessorKey: "remark",
+        header: "备注",
         cell: ({ row }) => (
-          <span className="block max-w-[240px] truncate text-muted-foreground" title={row.original.remark ?? ''}>
-            {row.original.remark ?? '—'}
+          <span
+            className="block max-w-[240px] truncate text-muted-foreground"
+            title={row.original.remark ?? ""}
+          >
+            {row.original.remark ?? "—"}
           </span>
         ),
       },
       ...(isAdmin
         ? [
             {
-              id: 'actions',
-              header: '操作',
+              id: "actions",
+              header: "操作",
               cell: ({ row }: { row: { original: ExternalOrg } }) => (
                 <div className="flex items-center gap-1">
                   <button
                     className="rounded p-1 hover:bg-black/5"
                     title="联系人"
                     onClick={(e) => {
-                      e.stopPropagation()
-                      setContactsOrg(row.original)
+                      e.stopPropagation();
+                      setContactsOrg(row.original);
                     }}
                   >
                     <Users2 className="h-4 w-4" />
@@ -243,8 +271,8 @@ export default function ExternalsPage() {
                     className="rounded p-1 hover:bg-black/5"
                     title="编辑"
                     onClick={(e) => {
-                      e.stopPropagation()
-                      openEdit(row.original)
+                      e.stopPropagation();
+                      openEdit(row.original);
                     }}
                   >
                     <Pencil className="h-4 w-4" />
@@ -253,8 +281,8 @@ export default function ExternalsPage() {
                     className="rounded p-1 hover:bg-black/5"
                     title="删除"
                     onClick={(e) => {
-                      e.stopPropagation()
-                      handleDelete(row.original)
+                      e.stopPropagation();
+                      handleDelete(row.original);
                     }}
                   >
                     <Trash2 className="h-4 w-4 text-red-500" />
@@ -266,8 +294,8 @@ export default function ExternalsPage() {
         : []),
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [isAdmin]
-  )
+    [isAdmin],
+  );
   if (!isAdmin) {
     return (
       <Card className="mx-auto mt-10 max-w-md">
@@ -279,36 +307,46 @@ export default function ExternalsPage() {
           </p>
         </CardContent>
       </Card>
-    )
+    );
   }
 
+  // WP4（20260921 数据同步根治）：外部主体/联系人变更 → 全部引用方统一广播
+  // （['contacts'] prefix 同时覆盖各主体的 ['contacts', orgId] 变体）
   async function refresh() {
-    await queryClient.invalidateQueries({ queryKey: ['external-orgs'] })
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["external-orgs"] }),
+      queryClient.invalidateQueries({ queryKey: ["external-orgs-flat"] }),
+      queryClient.invalidateQueries({ queryKey: ["contacts"] }),
+      queryClient.invalidateQueries({ queryKey: ["projects-mine"] }),
+      queryClient.invalidateQueries({
+        queryKey: ["purchase-filter-suppliers"],
+      }),
+    ]);
   }
 
   function openCreate() {
-    setOrgForm({ ...EMPTY_ORG, type })
-    setOrgFormOpen(true)
+    setOrgForm({ ...EMPTY_ORG, type });
+    setOrgFormOpen(true);
   }
   function openEdit(org: ExternalOrg) {
     setOrgForm({
       id: org.id,
       name: org.name,
       type: org.type,
-      phone: org.phone ?? '',
-      address: org.address ?? '',
-      remark: org.remark ?? '',
-    })
-    setOrgFormOpen(true)
+      phone: org.phone ?? "",
+      address: org.address ?? "",
+      remark: org.remark ?? "",
+    });
+    setOrgFormOpen(true);
   }
 
   async function handleOrgSubmit(e: React.FormEvent) {
-    e.preventDefault()
+    e.preventDefault();
     if (!orgForm.name.trim()) {
-      toast({ title: '请填写主体名称', variant: 'destructive' })
-      return
+      toast({ title: "请填写主体名称", variant: "destructive" });
+      return;
     }
-    setSaving(true)
+    setSaving(true);
     try {
       const payload = {
         name: orgForm.name.trim(),
@@ -316,123 +354,127 @@ export default function ExternalsPage() {
         phone: orgForm.phone.trim() || null,
         address: orgForm.address.trim() || null,
         remark: orgForm.remark.trim() || null,
-      }
-      if (orgForm.id) await OrgService.updateExternalOrg(orgForm.id, payload)
-      else await OrgService.createExternalOrg(payload)
-      toast({ description: orgForm.id ? '外部主体已更新' : '外部主体已创建' })
-      setOrgFormOpen(false)
-      await refresh()
+      };
+      if (orgForm.id) await OrgService.updateExternalOrg(orgForm.id, payload);
+      else await OrgService.createExternalOrg(payload);
+      toast({ description: orgForm.id ? "外部主体已更新" : "外部主体已创建" });
+      setOrgFormOpen(false);
+      await refresh();
     } catch (err) {
       toast({
-        title: '保存失败',
-        description: err instanceof ApiError ? err.message : '请稍后重试',
-        variant: 'destructive',
-      })
+        title: "保存失败",
+        description: err instanceof ApiError ? err.message : "请稍后重试",
+        variant: "destructive",
+      });
     } finally {
-      setSaving(false)
+      setSaving(false);
     }
   }
 
   async function handleDelete(org: ExternalOrg) {
-    if (!(await globalConfirm(`确认删除「${org.name}」？其联系人将一并删除；被项目引用的主体无法删除。`))) return
+    if (
+      !(await globalConfirm(
+        `确认删除「${org.name}」？其联系人将一并删除；被项目引用的主体无法删除。`,
+      ))
+    )
+      return;
     try {
-      await OrgService.deleteExternalOrg(org.id)
-      toast({ description: '外部主体已删除' })
-      await refresh()
+      await OrgService.deleteExternalOrg(org.id);
+      toast({ description: "外部主体已删除" });
+      await refresh();
     } catch (err) {
       toast({
-        title: '删除失败',
-        description: err instanceof ApiError ? err.message : '请稍后重试',
-        variant: 'destructive',
-      })
+        title: "删除失败",
+        description: err instanceof ApiError ? err.message : "请稍后重试",
+        variant: "destructive",
+      });
     }
   }
 
   async function handleContactSubmit(e: React.FormEvent) {
-    e.preventDefault()
+    e.preventDefault();
     if (!contactsOrg || !contactForm.name.trim()) {
-      toast({ title: '请填写联系人姓名', variant: 'destructive' })
-      return
+      toast({ title: "请填写联系人姓名", variant: "destructive" });
+      return;
     }
-    setSaving(true)
+    setSaving(true);
     try {
       const payload = {
         name: contactForm.name.trim(),
         title: contactForm.title.trim() || null,
         phone: contactForm.phone.trim() || null,
         email: contactForm.email.trim() || null,
-      }
+      };
       if (contactForm.id)
-        await OrgService.updateContact(contactsOrg.id, contactForm.id, payload)
-      else await OrgService.createContact(contactsOrg.id, payload)
-      toast({ description: '联系人已保存' })
-      setContactFormOpen(false)
-      queryClient.invalidateQueries({ queryKey: ['contacts', contactsOrg.id] })
-      await refresh()
+        await OrgService.updateContact(contactsOrg.id, contactForm.id, payload);
+      else await OrgService.createContact(contactsOrg.id, payload);
+      toast({ description: "联系人已保存" });
+      setContactFormOpen(false);
+      queryClient.invalidateQueries({ queryKey: ["contacts", contactsOrg.id] });
+      await refresh();
     } catch (err) {
       toast({
-        title: '保存失败',
-        description: err instanceof ApiError ? err.message : '请稍后重试',
-        variant: 'destructive',
-      })
+        title: "保存失败",
+        description: err instanceof ApiError ? err.message : "请稍后重试",
+        variant: "destructive",
+      });
     } finally {
-      setSaving(false)
+      setSaving(false);
     }
   }
 
   async function handleDeleteContact(c: ExternalContact) {
-    if (!contactsOrg) return
-    if (!(await globalConfirm(`确认删除联系人「${c.name}」？`))) return
+    if (!contactsOrg) return;
+    if (!(await globalConfirm(`确认删除联系人「${c.name}」？`))) return;
     try {
-      await OrgService.deleteContact(contactsOrg.id, c.id)
-      toast({ description: '联系人已删除' })
-      queryClient.invalidateQueries({ queryKey: ['contacts', contactsOrg.id] })
-      await refresh()
+      await OrgService.deleteContact(contactsOrg.id, c.id);
+      toast({ description: "联系人已删除" });
+      queryClient.invalidateQueries({ queryKey: ["contacts", contactsOrg.id] });
+      await refresh();
     } catch (err) {
       toast({
-        title: '删除失败',
-        description: err instanceof ApiError ? err.message : '请稍后重试',
-        variant: 'destructive',
-      })
+        title: "删除失败",
+        description: err instanceof ApiError ? err.message : "请稍后重试",
+        variant: "destructive",
+      });
     }
   }
 
   async function handleImportFile(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0]
-    e.target.value = ''
-    if (!file) return
-    setImporting(true)
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setImporting(true);
     try {
-      const result = await OrgService.importExternalOrgs(file, dryRun)
-      setImportResult(result)
-      await refresh()
+      const result = await OrgService.importExternalOrgs(file, dryRun);
+      setImportResult(result);
+      await refresh();
     } catch (err) {
       toast({
-        title: '导入失败',
-        description: err instanceof ApiError ? err.message : '请稍后重试',
-        variant: 'destructive',
-      })
+        title: "导入失败",
+        description: err instanceof ApiError ? err.message : "请稍后重试",
+        variant: "destructive",
+      });
     } finally {
-      setImporting(false)
+      setImporting(false);
     }
   }
 
   async function handleExport() {
-    if (!data) return
+    if (!data) return;
     await exportOrgs(
       data.items.map((o) => ({
         name: o.name,
         typeLabel: ORG_TYPE_LABEL_MAP[o.type],
         contactName: o.contacts?.[0]?.name,
-        contactTitle: o.contacts?.[0]?.title ?? '',
-        contactPhone: o.contacts?.[0]?.phone ?? '',
-        contactEmail: o.contacts?.[0]?.email ?? '',
+        contactTitle: o.contacts?.[0]?.title ?? "",
+        contactPhone: o.contacts?.[0]?.phone ?? "",
+        contactEmail: o.contacts?.[0]?.email ?? "",
         remark: o.remark,
-      }))
-    )
-    toast({ description: `已导出 ${data.items.length} 条（当前筛选）` })
+      })),
+    );
+    toast({ description: `已导出 ${data.items.length} 条（当前筛选）` });
   }
-
 
   return (
     <div className="space-y-4">
@@ -456,11 +498,23 @@ export default function ExternalsPage() {
               />
               仅校验
             </label>
-            <Button variant="outline" size="sm" onClick={() => downloadOrgsTemplate()}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => downloadOrgsTemplate()}
+            >
               <FileSpreadsheet className="mr-1 h-4 w-4" /> 下载模板
             </Button>
-            <Button variant="outline" size="sm" onClick={() => fileRef.current?.click()}>
-              {importing ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Upload className="mr-1 h-4 w-4" />}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => fileRef.current?.click()}
+            >
+              {importing ? (
+                <Loader2 className="mr-1 h-4 w-4 animate-spin" />
+              ) : (
+                <Upload className="mr-1 h-4 w-4" />
+              )}
               导入
             </Button>
             <Button variant="outline" size="sm" onClick={handleExport}>
@@ -469,7 +523,11 @@ export default function ExternalsPage() {
             <Button size="sm" onClick={openCreate}>
               <Plus className="mr-1 h-4 w-4" /> 新建主体
             </Button>
-            <Button variant="outline" size="sm" onClick={() => setScopeOpen(true)}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setScopeOpen(true)}
+            >
               <ShieldCheck className="mr-1 h-4 w-4" /> 类型可见性
             </Button>
             <input
@@ -483,7 +541,10 @@ export default function ExternalsPage() {
         )}
       </div>
 
-      <Tabs value={type} onValueChange={(v) => setType(v as ExternalOrgTypeLabel)}>
+      <Tabs
+        value={type}
+        onValueChange={(v) => setType(v as ExternalOrgTypeLabel)}
+      >
         <TabsList>
           {TYPE_TABS.map((t) => (
             <TabsTrigger key={t.value} value={t.value}>
@@ -509,12 +570,14 @@ export default function ExternalsPage() {
         loading={isLoading}
         empty="该分类下暂无外部主体"
       />
-      {data && <TablePagination
-        page={data.pagination.page}
-        pages={data.pagination.pages}
-        total={data.pagination.total}
-        onPageChange={setPage}
-      />}
+      {data && (
+        <TablePagination
+          page={data.pagination.page}
+          pages={data.pagination.pages}
+          total={data.pagination.total}
+          onPageChange={setPage}
+        />
+      )}
 
       {/* 外部主体类型可见性配置（权限 V2.1 2026-08-21） */}
       <Dialog open={scopeOpen} onOpenChange={setScopeOpen}>
@@ -536,7 +599,9 @@ export default function ExternalsPage() {
       <Dialog open={orgFormOpen} onOpenChange={setOrgFormOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{orgForm.id ? '编辑外部主体' : '新建外部主体'}</DialogTitle>
+            <DialogTitle>
+              {orgForm.id ? "编辑外部主体" : "新建外部主体"}
+            </DialogTitle>
             <DialogDescription>同一类型下主体名称唯一。</DialogDescription>
           </DialogHeader>
           <form onSubmit={handleOrgSubmit} className="space-y-4">
@@ -545,7 +610,9 @@ export default function ExternalsPage() {
               <Input
                 id="org-name"
                 value={orgForm.name}
-                onChange={(e) => setOrgForm({ ...orgForm, name: e.target.value })}
+                onChange={(e) =>
+                  setOrgForm({ ...orgForm, name: e.target.value })
+                }
                 placeholder="公司全称"
                 autoFocus
               />
@@ -554,7 +621,9 @@ export default function ExternalsPage() {
               <Label>类型 *</Label>
               <Select
                 value={orgForm.type}
-                onValueChange={(v) => setOrgForm({ ...orgForm, type: v as ExternalOrgTypeLabel })}
+                onValueChange={(v) =>
+                  setOrgForm({ ...orgForm, type: v as ExternalOrgTypeLabel })
+                }
               >
                 <SelectTrigger>
                   <SelectValue />
@@ -574,7 +643,9 @@ export default function ExternalsPage() {
                 <Input
                   id="org-phone"
                   value={orgForm.phone}
-                  onChange={(e) => setOrgForm({ ...orgForm, phone: e.target.value })}
+                  onChange={(e) =>
+                    setOrgForm({ ...orgForm, phone: e.target.value })
+                  }
                 />
               </div>
               <div className="space-y-1.5">
@@ -582,7 +653,9 @@ export default function ExternalsPage() {
                 <Input
                   id="org-address"
                   value={orgForm.address}
-                  onChange={(e) => setOrgForm({ ...orgForm, address: e.target.value })}
+                  onChange={(e) =>
+                    setOrgForm({ ...orgForm, address: e.target.value })
+                  }
                 />
               </div>
             </div>
@@ -592,11 +665,17 @@ export default function ExternalsPage() {
                 id="org-remark"
                 rows={2}
                 value={orgForm.remark}
-                onChange={(e) => setOrgForm({ ...orgForm, remark: e.target.value })}
+                onChange={(e) =>
+                  setOrgForm({ ...orgForm, remark: e.target.value })
+                }
               />
             </div>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setOrgFormOpen(false)}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setOrgFormOpen(false)}
+              >
                 取消
               </Button>
               <Button type="submit" disabled={saving}>
@@ -609,7 +688,10 @@ export default function ExternalsPage() {
       </Dialog>
 
       {/* 联系人管理 */}
-      <Dialog open={!!contactsOrg} onOpenChange={(o) => !o && setContactsOrg(null)}>
+      <Dialog
+        open={!!contactsOrg}
+        onOpenChange={(o) => !o && setContactsOrg(null)}
+      >
         <DialogContent className="max-w-xl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
@@ -617,24 +699,29 @@ export default function ExternalsPage() {
               {contactsOrg?.name} · 联系人
             </DialogTitle>
             <DialogDescription>
-              {ORG_TYPE_LABEL_MAP[contactsOrg?.type ?? 'CUSTOMER']}
-              {contactsOrg?.phone ? ` · ${contactsOrg.phone}` : ''}
+              {ORG_TYPE_LABEL_MAP[contactsOrg?.type ?? "CUSTOMER"]}
+              {contactsOrg?.phone ? ` · ${contactsOrg.phone}` : ""}
             </DialogDescription>
           </DialogHeader>
 
           <div className="max-h-72 space-y-2 overflow-auto">
             {(contacts ?? []).length === 0 ? (
-              <p className="py-6 text-center text-sm text-muted-foreground">暂无联系人</p>
+              <p className="py-6 text-center text-sm text-muted-foreground">
+                暂无联系人
+              </p>
             ) : (
               contacts!.map((c) => (
-                <div key={c.id} className="flex items-center justify-between rounded-md border p-3">
+                <div
+                  key={c.id}
+                  className="flex items-center justify-between rounded-md border p-3"
+                >
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <span className="font-medium">{c.name}</span>
                       {c.title && <Badge variant="secondary">{c.title}</Badge>}
                     </div>
                     <p className="mt-0.5 text-xs text-muted-foreground">
-                      {[c.phone, c.email].filter(Boolean).join(' · ') || '—'}
+                      {[c.phone, c.email].filter(Boolean).join(" · ") || "—"}
                     </p>
                   </div>
                   {isAdmin && (
@@ -646,11 +733,11 @@ export default function ExternalsPage() {
                           setContactForm({
                             id: c.id,
                             name: c.name,
-                            title: c.title ?? '',
-                            phone: c.phone ?? '',
-                            email: c.email ?? '',
-                          })
-                          setContactFormOpen(true)
+                            title: c.title ?? "",
+                            phone: c.phone ?? "",
+                            email: c.email ?? "",
+                          });
+                          setContactFormOpen(true);
                         }}
                       >
                         <Pencil className="h-3.5 w-3.5" />
@@ -674,8 +761,8 @@ export default function ExternalsPage() {
               variant="outline"
               size="sm"
               onClick={() => {
-                setContactForm(EMPTY_CONTACT)
-                setContactFormOpen(true)
+                setContactForm(EMPTY_CONTACT);
+                setContactFormOpen(true);
               }}
             >
               <Plus className="mr-1 h-4 w-4" /> 添加联系人
@@ -688,7 +775,9 @@ export default function ExternalsPage() {
       <Dialog open={contactFormOpen} onOpenChange={setContactFormOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{contactForm.id ? '编辑联系人' : '添加联系人'}</DialogTitle>
+            <DialogTitle>
+              {contactForm.id ? "编辑联系人" : "添加联系人"}
+            </DialogTitle>
           </DialogHeader>
           <form onSubmit={handleContactSubmit} className="space-y-4">
             <div className="grid grid-cols-2 gap-3">
@@ -697,7 +786,9 @@ export default function ExternalsPage() {
                 <Input
                   id="ct-name"
                   value={contactForm.name}
-                  onChange={(e) => setContactForm({ ...contactForm, name: e.target.value })}
+                  onChange={(e) =>
+                    setContactForm({ ...contactForm, name: e.target.value })
+                  }
                   autoFocus
                 />
               </div>
@@ -706,7 +797,9 @@ export default function ExternalsPage() {
                 <Input
                   id="ct-title"
                   value={contactForm.title}
-                  onChange={(e) => setContactForm({ ...contactForm, title: e.target.value })}
+                  onChange={(e) =>
+                    setContactForm({ ...contactForm, title: e.target.value })
+                  }
                 />
               </div>
               <div className="space-y-1.5">
@@ -714,7 +807,9 @@ export default function ExternalsPage() {
                 <Input
                   id="ct-phone"
                   value={contactForm.phone}
-                  onChange={(e) => setContactForm({ ...contactForm, phone: e.target.value })}
+                  onChange={(e) =>
+                    setContactForm({ ...contactForm, phone: e.target.value })
+                  }
                 />
               </div>
               <div className="space-y-1.5">
@@ -723,12 +818,18 @@ export default function ExternalsPage() {
                   id="ct-email"
                   type="email"
                   value={contactForm.email}
-                  onChange={(e) => setContactForm({ ...contactForm, email: e.target.value })}
+                  onChange={(e) =>
+                    setContactForm({ ...contactForm, email: e.target.value })
+                  }
                 />
               </div>
             </div>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setContactFormOpen(false)}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setContactFormOpen(false)}
+              >
                 取消
               </Button>
               <Button type="submit" disabled={saving}>
@@ -747,5 +848,5 @@ export default function ExternalsPage() {
         title="外部主体导入结果"
       />
     </div>
-  )
+  );
 }

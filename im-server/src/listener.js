@@ -99,6 +99,13 @@ function startListener({ config, io, store, log = console }) {
         }
         break;
       }
+      case 'entity:changed': {
+        // 数据同步根治（20260921）：主服务任意实体变更 → 全局广播，客户端按实体失效对应缓存
+        io.emit(SERVER.ENTITY_CHANGED, {
+          entity: payload.entity, id: payload.id ?? null, at: payload.at,
+        });
+        break;
+      }
       default:
         log.debug('[notify] 未知事件:', event);
     }

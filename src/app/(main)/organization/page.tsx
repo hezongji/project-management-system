@@ -1,4 +1,4 @@
-'use client'
+"use client";
 
 /**
  * /organization 组织架构首页 —— 依据《开发文档-项目管理系统重构》§7.2、§8.1、§10.3
@@ -7,8 +7,8 @@
  * ADMIN：部门 CRUD（Dialog）+ 人员 Excel 导入（users.xlsx 模板下载/dryRun 校验）。
  */
 
-import * as React from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import * as React from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ChevronRight,
   Building2,
@@ -27,14 +27,14 @@ import {
   SlidersHorizontal,
   PowerOff,
   ShieldAlert,
-} from 'lucide-react'
+} from "lucide-react";
 
-import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import { Card, CardContent } from '@/components/ui/card'
-import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent } from "@/components/ui/card";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Dialog,
   DialogContent,
@@ -42,29 +42,29 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog'
+} from "@/components/ui/dialog";
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/components/ui/select'
-import { useToast } from '@/components/ui/use-toast'
-import { ImportResultDialog } from '@/components/organization/import-result-dialog'
-import { OrgChartView } from '@/components/organization/org-chart-view'
-import { MemberFormDialog } from '@/components/organization/member-form-dialog'
-import { OrgService, DeptMemberBrief, ImportResult } from '@/services/org'
-import { AdminService } from '@/services/admin'
-import { ApiError } from '@/services/api'
-import { downloadUsersTemplate, exportUsers } from '@/lib/excel-templates'
-import { useAuthStore } from '@/store/auth'
-import { MobileSegmentedTabs } from '@/components/mobile/segmented-tabs'
-import { useIsMobile } from '@/hooks/use-is-mobile'
-import { Sheet } from '@/components/ui/sheet'
-import type { DeptNode } from '@/lib/org-tree'
-import { cn } from '@/lib/utils'
-import { globalConfirm } from '@/lib/global-confirm'
+} from "@/components/ui/select";
+import { useToast } from "@/components/ui/use-toast";
+import { ImportResultDialog } from "@/components/organization/import-result-dialog";
+import { OrgChartView } from "@/components/organization/org-chart-view";
+import { MemberFormDialog } from "@/components/organization/member-form-dialog";
+import { OrgService, DeptMemberBrief, ImportResult } from "@/services/org";
+import { AdminService } from "@/services/admin";
+import { ApiError } from "@/services/api";
+import { downloadUsersTemplate, exportUsers } from "@/lib/excel-templates";
+import { useAuthStore } from "@/store/auth";
+import { MobileSegmentedTabs } from "@/components/mobile/segmented-tabs";
+import { useIsMobile } from "@/hooks/use-is-mobile";
+import { Sheet } from "@/components/ui/sheet";
+import type { DeptNode } from "@/lib/org-tree";
+import { cn } from "@/lib/utils";
+import { globalConfirm } from "@/lib/global-confirm";
 
 // ───────────────────────────── 部门树节点 ─────────────────────────────
 
@@ -77,38 +77,41 @@ function DeptTreeItem({
   onEdit,
   onDelete,
 }: {
-  node: DeptNode
-  depth: number
-  selectedId: string | null
-  onSelect: (n: DeptNode) => void
-  isAdmin: boolean
-  onEdit: (n: DeptNode) => void
-  onDelete: (n: DeptNode) => void
+  node: DeptNode;
+  depth: number;
+  selectedId: string | null;
+  onSelect: (n: DeptNode) => void;
+  isAdmin: boolean;
+  onEdit: (n: DeptNode) => void;
+  onDelete: (n: DeptNode) => void;
 }) {
-  const [open, setOpen] = React.useState(true)
-  const selected = selectedId === node.id
+  const [open, setOpen] = React.useState(true);
+  const selected = selectedId === node.id;
 
   return (
     <div>
       <div
         className={cn(
-          'group flex min-h-11 cursor-pointer items-center gap-1 rounded-md px-2 py-1.5 text-sm hover:bg-muted/60 active:bg-muted/60',
-          selected && 'bg-primary/10 font-medium text-primary'
+          "group flex min-h-11 cursor-pointer items-center gap-1 rounded-md px-2 py-1.5 text-sm hover:bg-muted/60 active:bg-muted/60",
+          selected && "bg-primary/10 font-medium text-primary",
         )}
         style={{ paddingLeft: `${depth * 16 + 8}px` }}
         onClick={() => onSelect(node)}
       >
         {node.children.length > 0 ? (
           <button
-            aria-label={open ? '折叠' : '展开'}
+            aria-label={open ? "折叠" : "展开"}
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded hover:bg-black/5 active:bg-black/10"
             onClick={(e) => {
-              e.stopPropagation()
-              setOpen(!open)
+              e.stopPropagation();
+              setOpen(!open);
             }}
           >
             <ChevronRight
-              className={cn('h-4 w-4 transition-transform', open && 'rotate-90')}
+              className={cn(
+                "h-4 w-4 transition-transform",
+                open && "rotate-90",
+              )}
             />
           </button>
         ) : (
@@ -129,8 +132,8 @@ function DeptTreeItem({
               className="flex h-8 w-8 items-center justify-center rounded active:bg-black/10 lg:h-7 lg:w-7"
               title="编辑部门"
               onClick={(e) => {
-                e.stopPropagation()
-                onEdit(node)
+                e.stopPropagation();
+                onEdit(node);
               }}
             >
               <Pencil className="h-4 w-4" />
@@ -139,8 +142,8 @@ function DeptTreeItem({
               className="flex h-8 w-8 items-center justify-center rounded active:bg-black/10 lg:h-7 lg:w-7"
               title="删除部门（需空部门）"
               onClick={(e) => {
-                e.stopPropagation()
-                onDelete(node)
+                e.stopPropagation();
+                onDelete(node);
               }}
             >
               <Trash2 className="h-4 w-4 text-red-500" />
@@ -162,16 +165,16 @@ function DeptTreeItem({
           />
         ))}
     </div>
-  )
+  );
 }
 
 // ───────────────────────────── 成员卡 ─────────────────────────────
 
 const ROLE_LABEL: Record<string, string> = {
-  ADMIN: '管理员',
-  PROJECT_MANAGER: '项目管理员',
-  MEMBER: '成员',
-}
+  ADMIN: "管理员",
+  PROJECT_MANAGER: "项目管理员",
+  MEMBER: "成员",
+};
 
 function MemberCard({
   m,
@@ -180,11 +183,11 @@ function MemberCard({
   onDeactivate,
   onDelete,
 }: {
-  m: DeptMemberBrief
-  isAdmin: boolean
-  onEdit: (m: DeptMemberBrief) => void
-  onDeactivate: (m: DeptMemberBrief) => void
-  onDelete: (m: DeptMemberBrief) => void
+  m: DeptMemberBrief;
+  isAdmin: boolean;
+  onEdit: (m: DeptMemberBrief) => void;
+  onDeactivate: (m: DeptMemberBrief) => void;
+  onDelete: (m: DeptMemberBrief) => void;
 }) {
   return (
     <Card className="group overflow-hidden">
@@ -204,7 +207,7 @@ function MemberCard({
             )}
           </div>
           <p className="mt-1 truncate text-xs text-muted-foreground">
-            {m.duties || '—'}
+            {m.duties || "—"}
           </p>
           <div className="mt-1.5 flex items-center gap-3 text-xs text-muted-foreground">
             {m.phone && <span>{m.phone}</span>}
@@ -239,24 +242,29 @@ function MemberCard({
         )}
       </CardContent>
     </Card>
-  )
+  );
 }
 
 // ───────────────────────────── 页面 ─────────────────────────────
 
 interface DeptForm {
-  id?: string
-  name: string
-  parentId: string
-  managerId: string
-  sort: string
+  id?: string;
+  name: string;
+  parentId: string;
+  managerId: string;
+  sort: string;
 }
 
-const EMPTY_FORM: DeptForm = { name: '', parentId: '', managerId: '', sort: '0' }
+const EMPTY_FORM: DeptForm = {
+  name: "",
+  parentId: "",
+  managerId: "",
+  sort: "0",
+};
 
 export default function OrganizationPage() {
-  const user = useAuthStore((s) => s.user)
-  const isAdmin = user?.role === 'ADMIN'
+  const user = useAuthStore((s) => s.user);
+  const isAdmin = user?.role === "ADMIN";
   if (!isAdmin) {
     return (
       <Card className="mx-auto mt-10 max-w-md">
@@ -268,37 +276,40 @@ export default function OrganizationPage() {
           </p>
         </CardContent>
       </Card>
-    )
+    );
   }
   // S3-W5：移动端 MobileSegmentedTabs 切换列表/结构图；桌面原 Tabs 不动
-  const isMobile = useIsMobile()
-  const [view, setView] = React.useState<'list' | 'chart'>('list')
+  const isMobile = useIsMobile();
+  const [view, setView] = React.useState<"list" | "chart">("list");
 
   return (
     <div className="space-y-4">
       {isMobile ? (
         <MobileSegmentedTabs
           tabs={[
-            { key: 'list', label: '部门列表' },
-            { key: 'chart', label: '架构图' },
+            { key: "list", label: "部门列表" },
+            { key: "chart", label: "架构图" },
           ]}
           active={view}
-          onChange={(k) => setView(k as 'list' | 'chart')}
+          onChange={(k) => setView(k as "list" | "chart")}
         />
       ) : null}
       {isMobile ? (
-        view === 'list' ? (
+        view === "list" ? (
           <DeptListView />
         ) : (
           <div
             className="overflow-auto rounded-lg border bg-card"
-            style={{ touchAction: 'pinch-zoom' }}
+            style={{ touchAction: "pinch-zoom" }}
           >
             <OrgChartView />
           </div>
         )
       ) : (
-        <Tabs value={view} onValueChange={(v) => setView(v as 'list' | 'chart')}>
+        <Tabs
+          value={view}
+          onValueChange={(v) => setView(v as "list" | "chart")}
+        >
           <TabsList>
             <TabsTrigger value="list">
               <ListTree className="mr-1.5 h-4 w-4" /> 部门列表
@@ -316,261 +327,284 @@ export default function OrganizationPage() {
         </Tabs>
       )}
     </div>
-  )
+  );
 }
 
 // ───────────────────────────── 部门列表视图（原 /organization 主体）─────────────────────────────
 
 function DeptListView() {
-  const { toast } = useToast()
-  const queryClient = useQueryClient()
-  const user = useAuthStore((s) => s.user)
-  const isAdmin = user?.role === 'ADMIN'
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const user = useAuthStore((s) => s.user);
+  const isAdmin = user?.role === "ADMIN";
 
   const { data: tree, isLoading } = useQuery({
-    queryKey: ['departments'],
+    queryKey: ["departments"],
     queryFn: OrgService.getDepartments,
-  })
+  });
 
-  const [selected, setSelected] = React.useState<DeptNode | null>(null)
-  const [includeChildren, setIncludeChildren] = React.useState(true)
-  const [formOpen, setFormOpen] = React.useState(false)
-  const [adminSheetOpen, setAdminSheetOpen] = React.useState(false)
-  const [form, setForm] = React.useState<DeptForm>(EMPTY_FORM)
-  const [saving, setSaving] = React.useState(false)
-  const [importResult, setImportResult] = React.useState<ImportResult | null>(null)
-  const [importing, setImporting] = React.useState(false)
-  const [dryRun, setDryRun] = React.useState(true)
-  const fileRef = React.useRef<HTMLInputElement>(null)
+  const [selected, setSelected] = React.useState<DeptNode | null>(null);
+  const [includeChildren, setIncludeChildren] = React.useState(true);
+  const [formOpen, setFormOpen] = React.useState(false);
+  const [adminSheetOpen, setAdminSheetOpen] = React.useState(false);
+  const [form, setForm] = React.useState<DeptForm>(EMPTY_FORM);
+  const [saving, setSaving] = React.useState(false);
+  const [importResult, setImportResult] = React.useState<ImportResult | null>(
+    null,
+  );
+  const [importing, setImporting] = React.useState(false);
+  const [dryRun, setDryRun] = React.useState(true);
+  const fileRef = React.useRef<HTMLInputElement>(null);
 
   // ───────────── 成员新增/编辑弹窗状态 ─────────────
-  const [memberFormOpen, setMemberFormOpen] = React.useState(false)
-  const [editingMember, setEditingMember] = React.useState<DeptMemberBrief | null>(null)
+  const [memberFormOpen, setMemberFormOpen] = React.useState(false);
+  const [editingMember, setEditingMember] =
+    React.useState<DeptMemberBrief | null>(null);
 
   React.useEffect(() => {
-    if (tree && tree.length > 0 && !selected) setSelected(tree[0])
-  }, [tree, selected])
+    if (tree && tree.length > 0 && !selected) setSelected(tree[0]);
+  }, [tree, selected]);
 
   /** 全部成员扁平（负责人下拉用） */
   const allMembers = React.useMemo(() => {
-    const out: DeptMemberBrief[] = []
+    const out: DeptMemberBrief[] = [];
     function walk(n: DeptNode) {
-      out.push(...n.members)
-      n.children.forEach(walk)
+      out.push(...n.members);
+      n.children.forEach(walk);
     }
-    tree?.forEach(walk)
-    return out
-  }, [tree])
+    tree?.forEach(walk);
+    return out;
+  }, [tree]);
 
   /** 部门路径列表（上级部门下拉用）：id → 显示路径 */
   const deptOptions = React.useMemo(() => {
-    const out: Array<{ id: string; path: string }> = []
+    const out: Array<{ id: string; path: string }> = [];
     function walk(n: DeptNode, prefix: string) {
-      const path = prefix ? `${prefix} / ${n.name}` : n.name
-      out.push({ id: n.id, path })
-      n.children.forEach((c) => walk(c, path))
+      const path = prefix ? `${prefix} / ${n.name}` : n.name;
+      out.push({ id: n.id, path });
+      n.children.forEach((c) => walk(c, path));
     }
-    tree?.forEach((n) => walk(n, ''))
-    return out
-  }, [tree])
+    tree?.forEach((n) => walk(n, ""));
+    return out;
+  }, [tree]);
 
   const totalUsers = React.useMemo(() => {
     // 20260915 audit UI-01: recursive sum across all dept levels
-    let total = 0
+    let total = 0;
     function walk(n: DeptNode) {
-      total += n.memberCount
-      n.children.forEach(walk)
+      total += n.memberCount;
+      n.children.forEach(walk);
     }
-    tree?.forEach(walk)
-    return total
-  }, [tree])
+    tree?.forEach(walk);
+    return total;
+  }, [tree]);
 
   /** 成员 id → 直属部门 id（编辑弹窗回填部门用） */
   const memberDeptMap = React.useMemo(() => {
-    const map = new Map<string, string>()
+    const map = new Map<string, string>();
     function walk(n: DeptNode) {
-      n.members.forEach((m) => map.set(m.id, n.id))
-      n.children.forEach(walk)
+      n.members.forEach((m) => map.set(m.id, n.id));
+      n.children.forEach(walk);
     }
-    tree?.forEach(walk)
-    return map
-  }, [tree])
+    tree?.forEach(walk);
+    return map;
+  }, [tree]);
 
   /** 选中部门成员（可选含子部门） */
   const shownMembers = React.useMemo(() => {
-    if (!selected) return []
-    if (!includeChildren) return selected.members
-    const out: DeptMemberBrief[] = []
+    if (!selected) return [];
+    if (!includeChildren) return selected.members;
+    const out: DeptMemberBrief[] = [];
     function walk(n: DeptNode) {
-      out.push(...n.members)
-      n.children.forEach(walk)
+      out.push(...n.members);
+      n.children.forEach(walk);
     }
-    walk(selected)
-    return out
-  }, [selected, includeChildren])
+    walk(selected);
+    return out;
+  }, [selected, includeChildren]);
 
   const selectedPath = React.useMemo(() => {
-    const sel = selected
-    if (!sel || !tree) return ''
-    const found: string[] = []
+    const sel = selected;
+    if (!sel || !tree) return "";
+    const found: string[] = [];
     function walk(n: DeptNode, prefix: string) {
-      const path = prefix ? `${prefix} / ${n.name}` : n.name
-      if (n.id === sel!.id) found.push(path)
-      n.children.forEach((c) => walk(c, path))
+      const path = prefix ? `${prefix} / ${n.name}` : n.name;
+      if (n.id === sel!.id) found.push(path);
+      n.children.forEach((c) => walk(c, path));
     }
-    tree.forEach((n) => walk(n, ''))
-    return found[0] ?? ''
-  }, [tree, selected])
+    tree.forEach((n) => walk(n, ""));
+    return found[0] ?? "";
+  }, [tree, selected]);
 
   // ───────────── 表单 ─────────────
 
   function openCreate() {
-    setForm({ ...EMPTY_FORM, parentId: selected?.id ?? '' })
-    setFormOpen(true)
+    setForm({ ...EMPTY_FORM, parentId: selected?.id ?? "" });
+    setFormOpen(true);
   }
   function openEdit(n: DeptNode) {
     setForm({
       id: n.id,
       name: n.name,
-      parentId: n.parentId ?? '',
-      managerId: n.managerId ?? '',
+      parentId: n.parentId ?? "",
+      managerId: n.managerId ?? "",
       sort: String(n.sort),
-    })
-    setFormOpen(true)
+    });
+    setFormOpen(true);
   }
 
   async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault()
+    e.preventDefault();
     if (!form.name.trim()) {
-      toast({ title: '请填写部门名称', variant: 'destructive' })
-      return
+      toast({ title: "请填写部门名称", variant: "destructive" });
+      return;
     }
-    setSaving(true)
+    setSaving(true);
     try {
       const payload = {
         name: form.name.trim(),
         parentId: form.parentId || null,
         managerId: form.managerId || null,
         sort: parseInt(form.sort, 10) || 0,
-      }
+      };
       if (form.id) {
-        await OrgService.updateDepartment(form.id, payload)
-        toast({ description: '部门已更新' })
+        await OrgService.updateDepartment(form.id, payload);
+        toast({ description: "部门已更新" });
       } else {
-        await OrgService.createDepartment(payload)
-        toast({ description: '部门已创建' })
+        await OrgService.createDepartment(payload);
+        toast({ description: "部门已创建" });
       }
-      setFormOpen(false)
-      queryClient.invalidateQueries({ queryKey: ['departments'] })
+      setFormOpen(false);
+      refreshOrg();
     } catch (err) {
       toast({
-        title: '保存失败',
-        description: err instanceof ApiError ? err.message : '请稍后重试',
-        variant: 'destructive',
-      })
+        title: "保存失败",
+        description: err instanceof ApiError ? err.message : "请稍后重试",
+        variant: "destructive",
+      });
     } finally {
-      setSaving(false)
+      setSaving(false);
     }
   }
 
   async function handleDelete(n: DeptNode) {
-    if (!(await globalConfirm(`确认删除部门「${n.name}」？仅空部门（无成员、无子部门）可删除。`))) return
+    if (
+      !(await globalConfirm(
+        `确认删除部门「${n.name}」？仅空部门（无成员、无子部门）可删除。`,
+      ))
+    )
+      return;
     try {
-      await OrgService.deleteDepartment(n.id)
-      toast({ description: '部门已删除' })
-      queryClient.invalidateQueries({ queryKey: ['departments'] })
+      await OrgService.deleteDepartment(n.id);
+      toast({ description: "部门已删除" });
+      refreshOrg();
     } catch (err) {
       toast({
-        title: '删除失败',
-        description: err instanceof ApiError ? err.message : '请稍后重试',
-        variant: 'destructive',
-      })
+        title: "删除失败",
+        description: err instanceof ApiError ? err.message : "请稍后重试",
+        variant: "destructive",
+      });
     }
   }
 
   // ───────────── 成员新增/编辑/停用/删除 ─────────────
 
+  // WP4（20260921 数据同步根治）：部门/成员变更 → 全部引用方统一广播
+  // （成员调整经 MemberFormDialog onSaved 回调也走此 helper）
   function refreshOrg() {
-    queryClient.invalidateQueries({ queryKey: ['departments'] })
-    queryClient.invalidateQueries({ queryKey: ['org-chart'] })
+    void Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["departments"] }),
+      queryClient.invalidateQueries({ queryKey: ["departments-tree"] }),
+      queryClient.invalidateQueries({ queryKey: ["org-chart"] }),
+      queryClient.invalidateQueries({ queryKey: ["users"] }),
+      queryClient.invalidateQueries({ queryKey: ["contacts"] }),
+    ]);
   }
 
   function openCreateMember() {
-    setEditingMember(null)
-    setMemberFormOpen(true)
+    setEditingMember(null);
+    setMemberFormOpen(true);
   }
 
   function openEditMember(m: DeptMemberBrief) {
-    setEditingMember(m)
-    setMemberFormOpen(true)
+    setEditingMember(m);
+    setMemberFormOpen(true);
   }
 
   async function handleDeactivate(m: DeptMemberBrief) {
-    if (!(await globalConfirm(`确认停用成员「${m.name}」？停用后无法登录，可随时重新启用。`))) return
+    if (
+      !(await globalConfirm(
+        `确认停用成员「${m.name}」？停用后无法登录，可随时重新启用。`,
+      ))
+    )
+      return;
     try {
-      await AdminService.updateUser({ userId: m.id, isActive: false })
-      toast({ description: `已停用「${m.name}」` })
-      refreshOrg()
+      await AdminService.updateUser({ userId: m.id, isActive: false });
+      toast({ description: `已停用「${m.name}」` });
+      refreshOrg();
     } catch (err) {
       toast({
-        title: '停用失败',
-        description: err instanceof ApiError ? err.message : '请稍后重试',
-        variant: 'destructive',
-      })
+        title: "停用失败",
+        description: err instanceof ApiError ? err.message : "请稍后重试",
+        variant: "destructive",
+      });
     }
   }
 
   async function handleDeleteMember(m: DeptMemberBrief) {
-    if (!(await globalConfirm(
-        `确认删除成员「${m.name}」？\n若存在项目/任务/文件等业务引用将无法删除（请改用停用）。此操作不可恢复。`
-      ))) return
+    if (
+      !(await globalConfirm(
+        `确认删除成员「${m.name}」？\n若存在项目/任务/文件等业务引用将无法删除（请改用停用）。此操作不可恢复。`,
+      ))
+    )
+      return;
     try {
-      await AdminService.deleteUser(m.id)
-      toast({ description: `已删除「${m.name}」` })
-      refreshOrg()
+      await AdminService.deleteUser(m.id);
+      toast({ description: `已删除「${m.name}」` });
+      refreshOrg();
     } catch (err) {
       toast({
-        title: '删除失败',
-        description: err instanceof ApiError ? err.message : '请稍后重试',
-        variant: 'destructive',
-      })
+        title: "删除失败",
+        description: err instanceof ApiError ? err.message : "请稍后重试",
+        variant: "destructive",
+      });
     }
   }
 
   // ───────────── Excel 导入 ─────────────
 
   async function handleImportFile(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0]
-    e.target.value = '' // 允许重复选同一文件
-    if (!file) return
-    setImporting(true)
+    const file = e.target.files?.[0];
+    e.target.value = ""; // 允许重复选同一文件
+    if (!file) return;
+    setImporting(true);
     try {
-      const result = await OrgService.importUsers(file, dryRun)
-      setImportResult(result)
-      queryClient.invalidateQueries({ queryKey: ['departments'] })
+      const result = await OrgService.importUsers(file, dryRun);
+      setImportResult(result);
+      refreshOrg();
     } catch (err) {
       toast({
-        title: '导入失败',
-        description: err instanceof ApiError ? err.message : '请稍后重试',
-        variant: 'destructive',
-      })
+        title: "导入失败",
+        description: err instanceof ApiError ? err.message : "请稍后重试",
+        variant: "destructive",
+      });
     } finally {
-      setImporting(false)
+      setImporting(false);
     }
   }
 
   async function handleExport() {
-    if (!tree) return
+    if (!tree) return;
     const rows: Array<{
-      name: string
-      email: string
-      phone: string | null
-      deptPath: string
-      jobTitle: string | null
-      duties: string | null
-    }> = []
+      name: string;
+      email: string;
+      phone: string | null;
+      deptPath: string;
+      jobTitle: string | null;
+      duties: string | null;
+    }> = [];
     function walk(n: DeptNode, prefix: string) {
-      const path = prefix ? `${prefix}/${n.name}` : n.name
+      const path = prefix ? `${prefix}/${n.name}` : n.name;
       for (const m of n.members) {
         rows.push({
           name: m.name,
@@ -579,13 +613,13 @@ function DeptListView() {
           deptPath: path,
           jobTitle: m.jobTitle,
           duties: m.duties,
-        })
+        });
       }
-      n.children.forEach((c) => walk(c, path))
+      n.children.forEach((c) => walk(c, path));
     }
-    tree.forEach((n) => walk(n, ''))
-    await exportUsers(rows)
-    toast({ description: `已导出 ${rows.length} 人花名册` })
+    tree.forEach((n) => walk(n, ""));
+    await exportUsers(rows);
+    toast({ description: `已导出 ${rows.length} 人花名册` });
   }
 
   return (
@@ -619,11 +653,23 @@ function DeptListView() {
                 />
                 仅校验
               </label>
-              <Button variant="outline" size="sm" onClick={() => downloadUsersTemplate()}>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => downloadUsersTemplate()}
+              >
                 <FileSpreadsheet className="mr-1 h-4 w-4" /> 下载模板
               </Button>
-              <Button variant="outline" size="sm" onClick={() => fileRef.current?.click()}>
-                {importing ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Upload className="mr-1 h-4 w-4" />}
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => fileRef.current?.click()}
+              >
+                {importing ? (
+                  <Loader2 className="mr-1 h-4 w-4 animate-spin" />
+                ) : (
+                  <Upload className="mr-1 h-4 w-4" />
+                )}
                 导入人员
               </Button>
               <Button variant="outline" size="sm" onClick={handleExport}>
@@ -646,52 +692,56 @@ function DeptListView() {
             >
               <SlidersHorizontal className="mr-1 h-4 w-4" /> 管理
             </Button>
-            <Sheet open={adminSheetOpen} onClose={() => setAdminSheetOpen(false)} title="管理操作">
+            <Sheet
+              open={adminSheetOpen}
+              onClose={() => setAdminSheetOpen(false)}
+              title="管理操作"
+            >
               <div className="divide-y">
                 {[
                   {
-                    key: 'dept',
+                    key: "dept",
                     icon: <Plus className="h-4 w-4" />,
-                    label: '新增部门',
+                    label: "新增部门",
                     onClick: () => {
-                      setAdminSheetOpen(false)
-                      openCreate()
+                      setAdminSheetOpen(false);
+                      openCreate();
                     },
                   },
                   {
-                    key: 'member',
+                    key: "member",
                     icon: <UserRoundPlus className="h-4 w-4" />,
-                    label: '新增成员',
+                    label: "新增成员",
                     onClick: () => {
-                      setAdminSheetOpen(false)
-                      openCreateMember()
+                      setAdminSheetOpen(false);
+                      openCreateMember();
                     },
                   },
                   {
-                    key: 'export',
+                    key: "export",
                     icon: <Download className="h-4 w-4" />,
-                    label: '导出花名册',
+                    label: "导出花名册",
                     onClick: () => {
-                      setAdminSheetOpen(false)
-                      void handleExport()
+                      setAdminSheetOpen(false);
+                      void handleExport();
                     },
                   },
                   {
-                    key: 'import',
+                    key: "import",
                     icon: <Upload className="h-4 w-4" />,
-                    label: importing ? '导入中…' : '导入人员',
+                    label: importing ? "导入中…" : "导入人员",
                     onClick: () => {
-                      setAdminSheetOpen(false)
-                      fileRef.current?.click()
+                      setAdminSheetOpen(false);
+                      fileRef.current?.click();
                     },
                   },
                   {
-                    key: 'template',
+                    key: "template",
                     icon: <FileSpreadsheet className="h-4 w-4" />,
-                    label: '下载模板',
+                    label: "下载模板",
                     onClick: () => {
-                      setAdminSheetOpen(false)
-                      void downloadUsersTemplate()
+                      setAdminSheetOpen(false);
+                      void downloadUsersTemplate();
                     },
                   },
                 ].map((a) => (
@@ -763,7 +813,9 @@ function DeptListView() {
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-lg font-medium">{selected?.name ?? '未选择部门'}</h2>
+              <h2 className="text-lg font-medium">
+                {selected?.name ?? "未选择部门"}
+              </h2>
               {selected && (
                 <p className="text-sm text-muted-foreground">
                   {selectedPath}
@@ -786,12 +838,12 @@ function DeptListView() {
             <div className="flex h-48 flex-col items-center justify-center gap-2 rounded-lg border border-dashed text-muted-foreground">
               <Users className="h-8 w-8 opacity-40" />
               <p className="text-sm">
-                {selected?.id ? '该部门暂无在职成员' : '在左侧选择部门查看成员'}
+                {selected?.id ? "该部门暂无在职成员" : "在左侧选择部门查看成员"}
               </p>
               {selected && !selected.manager && (
                 <p className="text-xs opacity-70">
                   §10.3：{selected.name}
-                  {selected.children.length > 0 ? '（含子级）' : ''}负责人待设置
+                  {selected.children.length > 0 ? "（含子级）" : ""}负责人待设置
                 </p>
               )}
             </div>
@@ -816,7 +868,7 @@ function DeptListView() {
       <Dialog open={formOpen} onOpenChange={setFormOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{form.id ? '编辑部门' : '新增部门'}</DialogTitle>
+            <DialogTitle>{form.id ? "编辑部门" : "新增部门"}</DialogTitle>
             <DialogDescription>
               部门名称在同一层级下唯一；负责人从在职人员中选择。
             </DialogDescription>
@@ -835,8 +887,10 @@ function DeptListView() {
             <div className="space-y-1.5">
               <Label>上级部门</Label>
               <Select
-                value={form.parentId || 'none'}
-                onValueChange={(v) => setForm({ ...form, parentId: v === 'none' ? '' : v })}
+                value={form.parentId || "none"}
+                onValueChange={(v) =>
+                  setForm({ ...form, parentId: v === "none" ? "" : v })
+                }
               >
                 <SelectTrigger>
                   <SelectValue placeholder="顶级部门" />
@@ -856,8 +910,10 @@ function DeptListView() {
             <div className="space-y-1.5">
               <Label>部门负责人</Label>
               <Select
-                value={form.managerId || 'none'}
-                onValueChange={(v) => setForm({ ...form, managerId: v === 'none' ? '' : v })}
+                value={form.managerId || "none"}
+                onValueChange={(v) =>
+                  setForm({ ...form, managerId: v === "none" ? "" : v })
+                }
               >
                 <SelectTrigger>
                   <SelectValue placeholder="未设置" />
@@ -867,7 +923,7 @@ function DeptListView() {
                   {allMembers.map((m) => (
                     <SelectItem key={m.id} value={m.id}>
                       {m.name}
-                      {m.jobTitle ? `（${m.jobTitle}）` : ''}
+                      {m.jobTitle ? `（${m.jobTitle}）` : ""}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -884,7 +940,11 @@ function DeptListView() {
               />
             </div>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setFormOpen(false)}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setFormOpen(false)}
+              >
                 取消
               </Button>
               <Button type="submit" disabled={saving}>
@@ -908,11 +968,13 @@ function DeptListView() {
         open={memberFormOpen}
         onOpenChange={setMemberFormOpen}
         member={editingMember}
-        memberDepartmentId={editingMember ? memberDeptMap.get(editingMember.id) ?? null : null}
+        memberDepartmentId={
+          editingMember ? (memberDeptMap.get(editingMember.id) ?? null) : null
+        }
         defaultDepartmentId={selected?.id ?? null}
         deptOptions={deptOptions}
         onSaved={refreshOrg}
       />
     </div>
-  )
+  );
 }

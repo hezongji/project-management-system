@@ -21,6 +21,7 @@ const SERVER = {
   CONV_CREATED: 'conv:created',     // {conversation}
   NOTIFY_PUSH: 'notify:push',       // {title, body, link}
   TODO_PUSH: 'todo:push',           // {todoItem}
+  ENTITY_CHANGED: 'entity:changed', // {entity, id, at}（20260921 数据同步：实体变更全局广播）
 };
 
 // 心跳（应用层；引擎层另有 pingInterval/pingTimeout）

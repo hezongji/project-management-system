@@ -12,9 +12,9 @@
  * 联动：patch 触碰 status/assigneeId 时调 onTaskChanged（§7.5 状态机）。
  */
 
-import { NextRequest } from 'next/server'
-import { z } from 'zod'
-import { prisma } from '@/lib/prisma'
+import { NextRequest } from "next/server";
+import { z } from "zod";
+import { prisma } from "@/lib/prisma";
 import {
   apiHandler,
   ok,
@@ -22,95 +22,109 @@ import {
   created,
   parsePagination,
   requireAuth,
-} from '@/lib/api-helpers'
-import { requireCan } from '@/lib/permission'
-import { applyRevision } from '@/lib/task-service'
-import { onTaskChanged, EngineError } from '@/lib/phase-engine'
-import { ApiError } from '@/lib/api-helpers'
+} from "@/lib/api-helpers";
+import { requireCan } from "@/lib/permission";
+import { applyRevision } from "@/lib/task-service";
+import { onTaskChanged, EngineError } from "@/lib/phase-engine";
+import { ApiError } from "@/lib/api-helpers";
+import { emitEntityChanged } from "@/lib/entity-sync";
 
-export const dynamic = 'force-dynamic'
+export const dynamic = "force-dynamic";
 
-type RouteContext = { params: Promise<{ id: string }> }
+type RouteContext = { params: Promise<{ id: string }> };
 
 /** phase-engine / task-service 的 EngineError → api-helpers ApiError（统一响应壳） */
 function toApiError(e: unknown): never {
   if (e instanceof EngineError) {
-    const status = e.status >= 400 && e.status < 600 ? e.status : 400
-    throw new ApiError(status, e.message, e.code || 'BAD_REQUEST')
+    const status = e.status >= 400 && e.status < 600 ? e.status : 400;
+    throw new ApiError(status, e.message, e.code || "BAD_REQUEST");
   }
-  throw e
+  throw e;
 }
 
 // ───────────────────────────── GET：修订历史 ─────────────────────────────
 
-export const GET = apiHandler(async (request: NextRequest, context: RouteContext) => {
-  const user = requireAuth(request)
-  const { id } = await context.params
-  await requireCan(user.userId, 'view', { type: 'TASK', id })
+export const GET = apiHandler(
+  async (request: NextRequest, context: RouteContext) => {
+    const user = requireAuth(request);
+    const { id } = await context.params;
+    await requireCan(user.userId, "view", { type: "TASK", id });
 
-  const { page, limit, skip } = parsePagination(request, 20)
+    const { page, limit, skip } = parsePagination(request, 20);
 
-  const where = { taskId: id }
-  const [revisions, total] = await Promise.all([
-    prisma.taskRevision.findMany({
-      where,
-      orderBy: { version: 'desc' },
-      include: { changedBy: { select: { id: true, name: true, avatar: true } } },
-      skip,
-      take: limit,
-    }),
-    prisma.taskRevision.count({ where }),
-  ])
+    const where = { taskId: id };
+    const [revisions, total] = await Promise.all([
+      prisma.taskRevision.findMany({
+        where,
+        orderBy: { version: "desc" },
+        include: {
+          changedBy: { select: { id: true, name: true, avatar: true } },
+        },
+        skip,
+        take: limit,
+      }),
+      prisma.taskRevision.count({ where }),
+    ]);
 
-  return okPage(revisions, page, limit, total)
-})
+    return okPage(revisions, page, limit, total);
+  },
+);
 
 // ───────────────────────────── POST：★修订 ─────────────────────────────
 
-const revisionSchema = z
-  .object({
-    changeSummary: z.string(),
-    patch: z
-      .object({
-        title: z.string().min(1).optional(),
-        description: z.string().nullable().optional(),
-        status: z.enum(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE', 'CANCELLED']).optional(),
-        priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'URGENT']).optional(),
-        assigneeId: z.string().nullable().optional(),
-        dueDate: z.string().nullable().optional(),
+const revisionSchema = z.object({
+  changeSummary: z.string(),
+  patch: z.object({
+    title: z.string().min(1).optional(),
+    description: z.string().nullable().optional(),
+    status: z
+      .enum(["TODO", "IN_PROGRESS", "REVIEW", "DONE", "CANCELLED"])
+      .optional(),
+    priority: z.enum(["LOW", "MEDIUM", "HIGH", "URGENT"]).optional(),
+    assigneeId: z.string().nullable().optional(),
+    dueDate: z.string().nullable().optional(),
+  }),
+});
+
+export const POST = apiHandler(
+  async (request: NextRequest, context: RouteContext) => {
+    const user = requireAuth(request);
+    const { id } = await context.params;
+    await requireCan(user.userId, "edit", { type: "TASK", id });
+
+    const body = revisionSchema.parse(
+      await request.json().catch(() => {
+        throw ApiError.badRequest("请求体必须是 JSON");
       }),
-  })
+    );
 
-export const POST = apiHandler(async (request: NextRequest, context: RouteContext) => {
-  const user = requireAuth(request)
-  const { id } = await context.params
-  await requireCan(user.userId, 'edit', { type: 'TASK', id })
+    const result = await prisma
+      .$transaction(async (tx) =>
+        applyRevision(tx, id, user.userId, body.changeSummary, body.patch),
+      )
+      .catch(toApiError);
 
-  const body = revisionSchema.parse(await request.json().catch(() => { throw ApiError.badRequest('请求体必须是 JSON') }))
+    // 数据同步根治（WP6）：任务修订成功 → 广播 entity:changed
+    await emitEntityChanged("task", id);
 
-  const result = await prisma
-    .$transaction(async (tx) =>
-      applyRevision(tx, id, user.userId, body.changeSummary, body.patch),
-    )
-    .catch(toApiError)
+    // status/assignee 变更 → 阶段状态机联动（§7.5）；失败不阻断修订本身
+    const linkage = await onTaskChanged(id).catch(() => null);
 
-  // status/assignee 变更 → 阶段状态机联动（§7.5）；失败不阻断修订本身
-  const linkage = await onTaskChanged(id).catch(() => null)
-
-  return created(
-    {
-      task: {
-        id: result.task.id,
-        title: result.task.title,
-        status: result.task.status,
-        priority: result.task.priority,
-        assigneeId: result.task.assigneeId,
-        dueDate: result.task.dueDate,
-        revision: result.task.revision,
+    return created(
+      {
+        task: {
+          id: result.task.id,
+          title: result.task.title,
+          status: result.task.status,
+          priority: result.task.priority,
+          assigneeId: result.task.assigneeId,
+          dueDate: result.task.dueDate,
+          revision: result.task.revision,
+        },
+        revision: result.revision,
+        linkage,
       },
-      revision: result.revision,
-      linkage,
-    },
-    `修订成功：当前版本 v${result.task.revision}`,
-  )
-})
+      `修订成功：当前版本 v${result.task.revision}`,
+    );
+  },
+);

@@ -7,30 +7,31 @@
  *   - 返回目标用户简要信息；不返回密码
  */
 
-import { NextRequest } from 'next/server'
-import bcrypt from 'bcrypt'
-import { z } from 'zod'
-import { prisma } from '@/lib/prisma'
-import { apiHandler, ok, ApiError } from '@/lib/api-helpers'
-import { requireAdmin } from '@/lib/admin'
-import { dropIdentity } from '@/lib/auth'
+import { NextRequest } from "next/server";
+import bcrypt from "bcrypt";
+import { z } from "zod";
+import { prisma } from "@/lib/prisma";
+import { apiHandler, ok, ApiError } from "@/lib/api-helpers";
+import { requireAdmin } from "@/lib/admin";
+import { dropIdentity } from "@/lib/auth";
+import { emitEntityChanged } from "@/lib/entity-sync";
 
-export const dynamic = 'force-dynamic'
+export const dynamic = "force-dynamic";
 
 const resetPasswordSchema = z.object({
-  userId: z.string().min(1, 'userId 不能为空'),
-  newPassword: z.string().min(8, '新密码至少需要8个字符'),
-})
+  userId: z.string().min(1, "userId 不能为空"),
+  newPassword: z.string().min(8, "新密码至少需要8个字符"),
+});
 
 export const POST = apiHandler(async (request: NextRequest) => {
-  await requireAdmin(request)
+  await requireAdmin(request);
 
-  const body = resetPasswordSchema.parse(await request.json())
+  const body = resetPasswordSchema.parse(await request.json());
 
-  const target = await prisma.user.findUnique({ where: { id: body.userId } })
-  if (!target) throw ApiError.notFound('用户不存在')
+  const target = await prisma.user.findUnique({ where: { id: body.userId } });
+  if (!target) throw ApiError.notFound("用户不存在");
 
-  const hashedPassword = await bcrypt.hash(body.newPassword, 12)
+  const hashedPassword = await bcrypt.hash(body.newPassword, 12);
 
   await prisma.user.update({
     where: { id: body.userId },
@@ -40,8 +41,11 @@ export const POST = apiHandler(async (request: NextRequest) => {
       // 20260908 回归修复：重置密码必须吊销旧令牌，否则被盗令牌在 30 天内仍可用
       tokenVersion: { increment: 1 },
     },
-  })
-  dropIdentity(body.userId)
+  });
+  dropIdentity(body.userId);
+
+  // 数据同步根治（WP6）：重置密码（mustChangePassword 变更）→ 广播 entity:changed
+  await emitEntityChanged("user", body.userId);
 
   return ok(
     {
@@ -50,6 +54,6 @@ export const POST = apiHandler(async (request: NextRequest) => {
       username: target.username,
       name: target.name,
     },
-    '密码已重置'
-  )
-})
+    "密码已重置",
+  );
+});
