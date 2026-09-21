@@ -1221,9 +1221,7 @@ export default function ProjectDetailPage() {
           <div className="grid grid-cols-1 gap-2">
             {[
               { name: "甘特图", href: "/views/gantt" },
-              { name: "流程图", href: "/views/flow" },
-              { name: "表格视图", href: "/views/table" },
-              { name: "图表视图", href: "/views/charts" },
+              { name: "流程阶段", href: "/views/table" },
             ].map((v) => (
               <Button
                 key={v.href}

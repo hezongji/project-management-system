@@ -278,10 +278,10 @@ function DashboardPageInner() {
             <div className="flex items-center gap-2">
               <Button
                 variant="outline"
-                onClick={() => router.push("/views/charts")}
+                onClick={() => router.push("/views/gantt")}
               >
                 <BarChart3 className="mr-2 h-4 w-4" />
-                统计图表
+                甘特图
               </Button>
               {(user?.role === "ADMIN" || user?.role === "PROJECT_MANAGER") && (
                 <Button onClick={() => router.push("/projects/new")}>

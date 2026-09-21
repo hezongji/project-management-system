@@ -200,8 +200,8 @@ export function MobileDashboard(props: MobileDashboardProps) {
         <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
-            aria-label="统计图表"
-            onClick={() => router.push('/views/charts')}
+            aria-label="甘特图"
+            onClick={() => router.push('/views/gantt')}
             className="flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground active:bg-muted/60"
           >
             <BarChart3 className="h-5 w-5" />

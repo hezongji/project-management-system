@@ -38,9 +38,7 @@ import { FolderKanban } from 'lucide-react'
 /** 视图 tabs（§8.2⑤）：key 与路由 /views/:key 一一对应，label 为中文展示名 */
 export const VIEW_TABS = [
   { key: 'gantt', label: '甘特图' },
-  { key: 'flow', label: '流程图' },
-  { key: 'table', label: '表格视图' },
-  { key: 'charts', label: '图表视图' },
+  { key: 'table', label: '流程阶段' },
 ] as const
 
 export type ViewKey = (typeof VIEW_TABS)[number]['key']
@@ -93,7 +91,7 @@ export function ProjectViewPicker() {
           {VIEW_TABS.find((t) => t.key === currentView)?.label ?? '多维视图'}
         </h1>
         <p className="mt-0.5 text-sm text-muted-foreground">
-          多维视图 · 同一项目四种视角（甘特 / 流程 / 表格 / 图表）
+          同一项目两种视角（甘特 / 流程阶段）
         </p>
       </div>
 

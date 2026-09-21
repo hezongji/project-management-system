@@ -35,6 +35,7 @@ import {
   FolderKanban,
   CheckSquare,
   Workflow,
+  ListTree,
   BarChart3,
   Network,
   FolderOpen,
@@ -100,14 +101,13 @@ export const NAV_GROUPS: NavGroup[] = [
       },
       { name: "项目任务", href: "/tasks", icon: CheckSquare, pageKey: "tasks" },
       {
-        name: "流程模板",
-        href: "/process-templates",
-        icon: Workflow,
-        pageKey: "process-templates",
+        name: "流程阶段",
+        href: "/views/table",
+        icon: ListTree,
       },
       {
-        name: "统计图表",
-        href: "/views/charts",
+        name: "甘特图",
+        href: "/views/gantt",
         icon: BarChart3,
         pageKey: "charts",
       },
@@ -146,6 +146,12 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "管理",
     adminOnly: true,
     items: [
+      {
+        name: "流程模板",
+        href: "/process-templates",
+        icon: Workflow,
+        pageKey: "process-templates",
+      },
       {
         name: "组织架构",
         href: "/organization",

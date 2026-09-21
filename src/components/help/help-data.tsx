@@ -262,24 +262,16 @@ export const HELP_SECTIONS: HelpSection[] = [
     id: 'views',
     title: '视图',
     icon: BarChart3,
-    intro: '同一项目的四种查看视角（甘特 / 流程 / 表格 / 图表，无脑图）。',
-    routes: ['/views/gantt', '/views/flow', '/views/table', '/views/charts'],
+    intro: '同一项目的两种查看视角（甘特 / 流程阶段）。',
+    routes: ['/views/gantt', '/views/table'],
     items: [
       {
         title: '甘特图',
         desc: '上层阶段、下层任务双层时间轴，含今日线与依赖箭头；拖动条形图可直接调整阶段/任务的起止日期。',
       },
       {
-        title: '流程图',
-        desc: '阶段按顺序连线，节点显示状态、进度、负责人、任务数；当前进行中的阶段呼吸灯高亮，点击节点直达阶段下钻页。',
-      },
-      {
-        title: '表格视图',
-        desc: '全字段矩阵表，一屏浏览项目所有阶段与任务明细，支持导出 Excel（xlsx）做线下汇报。',
-      },
-      {
-        title: '图表视图',
-        desc: '项目状态分布、阶段漏斗、人员负载、文件及时率等统计图；侧边栏「项目 → 统计图表」直达，不选项目时展示全局统计。',
+        title: '流程阶段',
+        desc: '阶段全字段矩阵表，一屏浏览项目所有阶段与任务明细，支持导出 Excel（xlsx）做线下汇报。',
       },
     ],
   },
