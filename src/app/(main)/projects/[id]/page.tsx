@@ -59,7 +59,7 @@ import {
 } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/use-toast";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { PhaseTree } from "@/components/projects/phase-tree";
+import { PhaseMatrix, buildPhaseRows } from "@/components/projects/phase-matrix";
 import { useIsMobile } from "@/hooks/use-is-mobile";
 import { MobileProjectDetail } from "@/components/mobile/project-detail";
 import { ProgressRing } from "@/components/projects/progress-ring";
@@ -1027,7 +1027,13 @@ export default function ProjectDetailPage() {
                     {tree.phases.length} 个阶段
                   </Badge>
                 </h2>
-                <PhaseTree projectId={projectId} />
+                <PhaseMatrix
+                  rows={buildPhaseRows(tree.phases)}
+                  projectCode={project.code}
+                  onRowClick={(r) =>
+                    router.push(`/projects/${projectId}/phases/${r.id}`)
+                  }
+                />
               </div>
             </>
           )}
