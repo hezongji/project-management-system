@@ -27,7 +27,12 @@ export const maxDuration = 60
 export const POST = apiHandler(async (request: NextRequest) => {
   const user = requireAuth(request)
 
-  const form = await request.formData()
+  let form: FormData
+  try {
+    form = await request.formData()
+  } catch {
+    throw ApiError.badRequest('请求必须为 multipart/form-data 格式（含 file 字段）')
+  }
   const projectId = String(form.get('projectId') || '').trim()
   if (!projectId) throw ApiError.badRequest('缺少 projectId 字段')
   const dryRun = form.get('dryRun') === '1'

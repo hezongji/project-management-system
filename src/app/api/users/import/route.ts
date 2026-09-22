@@ -29,7 +29,12 @@ export const POST = apiHandler(async (request: NextRequest) => {
   const user = requireAuth(request)
   requireRole(user, 'ADMIN')
 
-  const form = await request.formData()
+  let form: FormData
+  try {
+    form = await request.formData()
+  } catch {
+    throw ApiError.badRequest('请求必须为 multipart/form-data 格式（含 file 字段）')
+  }
   const dryRun = form.get('dryRun') === '1'
   const file = form.get('file')
   if (!(file instanceof File)) throw ApiError.badRequest('请上传文件（表单字段名 file）')

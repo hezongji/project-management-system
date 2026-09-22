@@ -170,6 +170,7 @@ model ExternalOrg {                               // 外部主体（不登录，
   purchaseOrders   PurchaseOrder[]
   goodsArrivals    GoodsArrival[]
   @@index([type])
+  @@unique([name, type]) // 20260921 全量测试修复:同类型下主体名唯一(应用层查重存在并发窗口)
 }
 
 // ── 权限 V2（2026-08-21）：外部主体按类型细分可见性配置 ──

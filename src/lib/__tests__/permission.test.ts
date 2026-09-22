@@ -267,11 +267,12 @@ describe('第二层：项目角色基线（ProjectRole）', () => {
     expect(perms.archive).toBe(false)
   })
 
-  it('MEMBER：仅 view', async () => {
+  it('MEMBER：view + assign（20260914 owner：MEMBER 可建任务）', async () => {
     const perms = await permsOf('u-mem', { type: 'PROJECT', id: 'p1' })
     expect(perms.view).toBe(true)
+    expect(perms.assign).toBe(true)
     for (const a of ACTIONS) {
-      if (a !== 'view') expect(perms[a]).toBe(false)
+      if (a !== 'view' && a !== 'assign') expect(perms[a]).toBe(false)
     }
   })
 
@@ -662,7 +663,7 @@ describe('三层合成矩阵抽查（全局 × 项目 × ACL）', () => {
     { name: '全局PM×无成员×无ACL → false', userId: 'u-gpm', action: 'view', res: { type: 'PHASE', id: 'ph1' }, expect: false },
     // 全局 MEMBER
     { name: '全局MEMBER×VIEWER×无ACL → false', userId: 'u-viewer', action: 'delete', res: { type: 'TASK', id: 't2' }, expect: false },
-    { name: '全局MEMBER×MEMBER×无ACL → false', userId: 'u-mem', action: 'assign', res: { type: 'TASK', id: 't2' }, expect: false },
+    { name: '全局MEMBER×MEMBER×无ACL assign → true（20260914 owner：MEMBER 可建任务）', userId: 'u-mem', action: 'assign', res: { type: 'TASK', id: 't2' }, expect: true },
     { name: '全局MEMBER×MANAGER×无ACL → true', userId: 'u-mgr', action: 'assign', res: { type: 'TASK', id: 't2' }, expect: true },
     { name: '全局MEMBER×MANAGER×无ACL delete → false', userId: 'u-mgr', action: 'delete', res: { type: 'TASK', id: 't2' }, expect: false },
     { name: '全局MEMBER×OWNER×无ACL → true', userId: 'u-owner', action: 'delete', res: { type: 'TASK', id: 't2' }, expect: true },
