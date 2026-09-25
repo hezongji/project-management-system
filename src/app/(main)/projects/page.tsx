@@ -23,15 +23,16 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { ProjectService } from '@/services'
+import { WizardButton } from '@/components/onboarding'
 import { Project } from '@/types'
 import { formatRelativeTime, formatDate } from '@/lib/utils'
 import { label, PROJECT_STATUS, PRIORITY } from '@/lib/labels'
-import { 
-  Plus, 
-  Search, 
-  Filter, 
-  Users, 
-  Calendar, 
+import {
+  Plus,
+  Search,
+  Filter,
+  Users,
+  Calendar,
   TrendingUp,
   FolderOpen,
   Layers,
@@ -110,12 +111,18 @@ function ProjectsPageInner() {
               管理和跟踪您的所有项目
             </p>
           </div>
-          {canCreate && (
-            <Button className="hidden lg:inline-flex" onClick={() => router.push('/projects/new')}>
-              <Plus className="mr-2 h-4 w-4" />
-              新建项目
-            </Button>
-          )}
+          <div className="flex items-center gap-2">
+            <WizardButton wizardId="deep:projects" variant="full" />
+            {canCreate && (
+              <div className="hidden items-center gap-2 lg:flex">
+                <WizardButton wizardId="op:create-project" />
+                <Button onClick={() => router.push('/projects/new')}>
+                  <Plus className="mr-2 h-4 w-4" />
+                  新建项目
+                </Button>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* 移动端工具行：搜索 + 状态横滑 chips */}

@@ -16,6 +16,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useAuthStore } from "@/store/auth";
+import { WizardButton } from "@/components/onboarding";
 import { DashboardService, ProjectService } from "@/services";
 import { FilesService } from "@/services/files";
 import { ApiService } from "@/services/api";
@@ -29,7 +30,6 @@ import {
   Users,
   Calendar,
   Target,
-  BarChart3,
   FileUp,
   Activity,
   FolderKanban,
@@ -276,13 +276,8 @@ function DashboardPageInner() {
               </p>
             </div>
             <div className="flex items-center gap-2">
-              <Button
-                variant="outline"
-                onClick={() => router.push("/views/gantt")}
-              >
-                <BarChart3 className="mr-2 h-4 w-4" />
-                甘特图
-              </Button>
+              {/* 甘特图入口已下沉到项目列表卡片（2026-09-22），工作台不再展示 */}
+              <WizardButton wizardId="deep:dashboard" variant="full" />
               {(user?.role === "ADMIN" || user?.role === "PROJECT_MANAGER") && (
                 <Button onClick={() => router.push("/projects/new")}>
                   <Plus className="mr-2 h-4 w-4" />

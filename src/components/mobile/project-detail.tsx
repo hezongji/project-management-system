@@ -22,6 +22,7 @@ import {
   UserPlus,
 } from 'lucide-react'
 import { MobilePageHeader } from './page-header'
+import { smartBack } from '@/components/layout/page-back-button'
 import { MobileCard } from './card'
 import { MobileList, MobileListItem } from './list'
 import { MobileStatusChip, type MobileChipTone } from './status-chip'
@@ -68,7 +69,7 @@ export interface MobileProjectDetailActions {
   edit: (() => void) | null
   /** ACL 矩阵入口已随 fix-2 移除（保留可选防移动端旧调用） */
   permission?: (() => void) | null
-  view: () => void
+  gantt: () => void
   ai: (() => void) | null
   aiBusy: boolean
   archive: (() => void) | null
@@ -119,7 +120,7 @@ export function MobileProjectDetail({
   if (actions.edit) actionRows.push({ key: 'edit', icon: Pencil, label: '编辑项目信息', onClick: run(actions.edit) })
   if (actions.permission) actionRows.push({ key: 'perm', icon: ShieldCheck, label: '权限矩阵', onClick: run(actions.permission) })
   if (actions.board) actionRows.push({ key: 'board', icon: ClipboardList, label: '交付物看板', onClick: run(actions.board) })
-  actionRows.push({ key: 'view', icon: BarChart3, label: '项目视图（甘特/流程/表格）', onClick: run(actions.view) })
+  actionRows.push({ key: 'gantt', icon: BarChart3, label: '甘特图', onClick: run(actions.gantt) })
   if (actions.ai) actionRows.push({ key: 'ai', icon: Sparkles, label: actions.aiBusy ? 'AI 汇总中…' : 'AI 汇总', onClick: run(actions.ai) })
   if (actions.addMember) actionRows.push({ key: 'addm', icon: UserPlus, label: '添加成员', onClick: run(actions.addMember) })
   if (actions.archive) actionRows.push({ key: 'arch', icon: Archive, label: actions.archiving ? '归档中…' : '归档项目', onClick: run(actions.archive) })
@@ -136,7 +137,7 @@ export function MobileProjectDetail({
             <span className="truncate">{project.name}</span>
           </span>
         }
-        onBack={() => router.back()}
+        onBack={() => smartBack(router, "/projects")}
         right={
           <button
             type="button"

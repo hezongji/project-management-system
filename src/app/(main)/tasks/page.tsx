@@ -28,6 +28,7 @@ import {
 import { useToast } from "@/components/ui/use-toast";
 import { TaskService } from "@/services";
 import { ApiService } from "@/services/api";
+import { WizardButton } from "@/components/onboarding";
 import type { Task } from "@/types";
 import { formatDate, cn } from "@/lib/utils";
 import { label, TASK_STATUS, PRIORITY } from "@/lib/labels";
@@ -351,10 +352,14 @@ function TasksPageInner() {
                 按项目 / 部门 / 状态多维度总览，可下钻到具体任务
               </p>
             </div>
-            <Button onClick={openCreate}>
-              <Plus className="mr-2 h-4 w-4" />
-              新建任务
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button onClick={openCreate}>
+                <Plus className="mr-2 h-4 w-4" />
+                新建任务
+              </Button>
+              <WizardButton wizardId="op:create-task" />
+              <WizardButton wizardId="deep:tasks" variant="full" />
+            </div>
           </div>
 
           {/* 视图切换：列表 / 总览 */}

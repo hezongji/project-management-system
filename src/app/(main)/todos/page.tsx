@@ -36,6 +36,11 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useToast } from "@/components/ui/use-toast";
 import { useIsMobile } from "@/hooks/use-is-mobile";
 import { MobileTodos } from "@/components/mobile/todos";
+import { MobilePageHeader } from "@/components/mobile/page-header";
+import {
+  PageBackButton,
+  smartBack,
+} from "@/components/layout/page-back-button";
 import { cn, formatDate, formatRelativeTime } from "@/lib/utils";
 import { label, PRIORITY } from "@/lib/labels";
 import {
@@ -199,34 +204,46 @@ function TodosPageInner() {
   return (
     <div className="space-y-6">
       {isMobile ? (
-        <MobileTodos
-          tab={tab}
-          onTabChange={setTab}
-          doneFilter={doneFilter}
-          onDoneFilterChange={setDoneFilter}
-          todos={todos}
-          todosLoading={todosLoading}
-          incoming={incoming}
-          outgoing={outgoing}
-          recentlyDone={recentlyDone}
-          urgesLoading={urgesLoading}
-          togglingId={togglingId}
-          onToggleTodo={handleToggleTodo}
-          onDeleteUrge={handleDeleteUrge}
-          onUrgeFile={goUrgeFile}
-          onTodoOpen={(t) => {
-            if (t.link) router.push(todoLinkTarget(t.link));
-          }}
-        />
+        <div className="-mx-3 -mt-6 sm:-mx-4 lg:-mx-6">
+          {/* 移动端页头：智能返回（工作台「我的催办」/消息通知是主要入口） */}
+          <MobilePageHeader
+            title="待办中心"
+            onBack={() => smartBack(router, "/")}
+          />
+          <div className="p-3">
+            <MobileTodos
+              tab={tab}
+              onTabChange={setTab}
+              doneFilter={doneFilter}
+              onDoneFilterChange={setDoneFilter}
+              todos={todos}
+              todosLoading={todosLoading}
+              incoming={incoming}
+              outgoing={outgoing}
+              recentlyDone={recentlyDone}
+              urgesLoading={urgesLoading}
+              togglingId={togglingId}
+              onToggleTodo={handleToggleTodo}
+              onDeleteUrge={handleDeleteUrge}
+              onUrgeFile={goUrgeFile}
+              onTodoOpen={(t) => {
+                if (t.link) router.push(todoLinkTarget(t.link));
+              }}
+            />
+          </div>
+        </div>
       ) : (
         <>
-          {/* Header（统一标题区：标题 + 副标题 + 分隔线） */}
+          {/* Header（智能返回 + 统一标题区：标题 + 副标题 + 分隔线） */}
           <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-4">
-            <div>
-              <h1 className="text-2xl font-bold tracking-tight">待办中心</h1>
-              <p className="mt-0.5 text-sm text-muted-foreground">
-                我的待办与催办一览（任务指派 / 采购流转 / 交付催办 / 手动创建）
-              </p>
+            <div className="flex items-start gap-1">
+              <PageBackButton fallbackHref="/" className="-ml-2" />
+              <div>
+                <h1 className="text-2xl font-bold tracking-tight">待办中心</h1>
+                <p className="mt-0.5 text-sm text-muted-foreground">
+                  我的待办与催办一览（任务指派 / 采购流转 / 交付催办 / 手动创建）
+                </p>
+              </div>
             </div>
             {incoming.length > 0 && (
               <Badge variant="destructive" className="animate-pulse">

@@ -9,7 +9,6 @@ import { useRouter } from 'next/navigation'
 import {
   Activity,
   ArrowRight,
-  BarChart3,
   BellRing,
   Calendar,
   CheckCircle,
@@ -198,14 +197,7 @@ export function MobileDashboard(props: MobileDashboardProps) {
           <p className="mt-0.5 truncate text-xs text-muted-foreground">欢迎回来，{userName ?? ''}</p>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          <button
-            type="button"
-            aria-label="甘特图"
-            onClick={() => router.push('/views/gantt')}
-            className="flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground active:bg-muted/60"
-          >
-            <BarChart3 className="h-5 w-5" />
-          </button>
+          {/* 甘特图入口已下沉到项目列表卡片（2026-09-22），工作台不再展示 */}
           {canCreate && (
             <button
               type="button"

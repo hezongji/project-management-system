@@ -242,9 +242,20 @@ function canScrollY(el: HTMLElement, delta: number): boolean {
 
 // ───────────────────────────── 主组件 ─────────────────────────────
 
-export function GanttView() {
+/**
+ * @param projectId 指定项目 id（项目详情页内嵌时传入）；缺省读 URL ?projectId=
+ * @param embedded  内嵌模式：项目详情页内嵌时为 true —— 隐藏顶部 ProjectViewPicker
+ *                  （项目上下文已确定），高度改为适配详情页剩余空间
+ */
+export function GanttView({
+  projectId: projectIdProp,
+  embedded = false,
+}: {
+  projectId?: string
+  embedded?: boolean
+} = {}) {
   const searchParams = useSearchParams()
-  const projectId = searchParams.get('projectId') ?? ''
+  const projectId = projectIdProp ?? searchParams.get('projectId') ?? ''
   const queryClient = useQueryClient()
   const [viewMode, setViewMode] = useState<ViewMode>(ViewMode.Day)
 
@@ -599,8 +610,16 @@ export function GanttView() {
   const isError = treeQuery.isError || tasksQuery.isError
 
   return (
-    <div className="flex h-[calc(100vh-120px)] min-h-[540px] flex-col gap-3">
-      <ProjectViewPicker />
+    <div
+      className={cn(
+        'flex flex-col gap-3',
+        embedded
+          ? // 内嵌项目详情页：页头卡 + 主区 padding 之下剩余空间（移动端更紧凑）
+            'h-[calc(100dvh-150px)] min-h-[420px] md:h-[calc(100vh-320px)]'
+          : 'h-[calc(100vh-120px)] min-h-[540px]',
+      )}
+    >
+      {!embedded && <ProjectViewPicker />}
 
       {!projectId ? (
         <div className="flex flex-1 items-center justify-center rounded-lg border border-border bg-card">

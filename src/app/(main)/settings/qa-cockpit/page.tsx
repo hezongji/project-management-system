@@ -21,6 +21,7 @@ import {
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Button } from '@/components/ui/button'
+import { PageBackButton } from '@/components/layout/page-back-button'
 import { Badge } from '@/components/ui/badge'
 import { toast } from '@/components/ui/use-toast'
 import { ApiService } from '@/services/api'
@@ -186,14 +187,17 @@ function CockpitInner() {
 
   return (
     <div className="space-y-4">
-      {/* ── 顶部：标题 + 一键体检 ── */}
+      {/* ── 顶部：智能返回 + 标题 + 一键体检 ── */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold">质检驾驶舱</h1>
-          <p className="text-sm text-muted-foreground">
-            六维健康检查 · 问题台账 · 历史体检
-            {latest && <span className="ml-2">上次体检：{fmtTime(latest.startedAt)}（{latest.triggeredBy}）</span>}
-          </p>
+        <div className="flex items-start gap-1">
+          <PageBackButton fallbackHref="/settings" className="-ml-2" />
+          <div>
+            <h1 className="text-xl font-semibold">质检驾驶舱</h1>
+            <p className="text-sm text-muted-foreground">
+              六维健康检查 · 问题台账 · 历史体检
+              {latest && <span className="ml-2">上次体检：{fmtTime(latest.startedAt)}（{latest.triggeredBy}）</span>}
+            </p>
+          </div>
         </div>
         <div className="flex items-center gap-2">
           <Button variant="outline" size="sm" onClick={() => refetch()} disabled={busy}>

@@ -19,6 +19,7 @@ import { AssistantPanel } from '@/components/ai/assistant-panel'
 import { MobileTabBar, MobileMoreSheet, type MobileTabBarItem } from '@/components/mobile'
 import { useIsMobile } from '@/hooks/use-is-mobile'
 import { useAppStore } from '@/store/app'
+import { WizardProvider } from '@/components/onboarding'
 import { cn } from '@/lib/utils'
 import { GlobalConfirmProvider } from '@/lib/global-confirm'
 
@@ -53,6 +54,7 @@ export default function MainLayout({
 
   return (
     <AuthGuard>
+      <WizardProvider>
       <GlobalConfirmProvider />
       <div className="min-h-screen w-full">
         <Sidebar />
@@ -83,6 +85,7 @@ export default function MainLayout({
         )}
         <MobileMoreSheet open={moreOpen} onClose={() => setMoreOpen(false)} />
       </div>
+      </WizardProvider>
     </AuthGuard>
   )
 }

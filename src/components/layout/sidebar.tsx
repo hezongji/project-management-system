@@ -35,8 +35,6 @@ import {
   FolderKanban,
   CheckSquare,
   Workflow,
-  ListTree,
-  BarChart3,
   Network,
   FolderOpen,
   ShoppingCart,
@@ -58,6 +56,7 @@ import {
   ChevronsLeft,
   ChevronsRight,
   HelpCircle,
+  Compass,
 } from "lucide-react";
 import { useTheme } from "next-themes";
 
@@ -100,17 +99,7 @@ export const NAV_GROUPS: NavGroup[] = [
         pageKey: "projects",
       },
       { name: "项目任务", href: "/tasks", icon: CheckSquare, pageKey: "tasks" },
-      {
-        name: "流程阶段",
-        href: "/views/table",
-        icon: ListTree,
-      },
-      {
-        name: "甘特图",
-        href: "/views/gantt",
-        icon: BarChart3,
-        pageKey: "charts",
-      },
+      // 甘特图入口已移至工作台快捷区（2026-09-21），侧边栏不再重复展示
     ],
   },
   {
@@ -182,6 +171,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: null,
     items: [
+      { name: "向导中心", href: "/wizards", icon: Compass }, // 无 pageKey：不参与页面权限控制，全员可见
       { name: "帮助中心", href: "/help", icon: HelpCircle }, // 无 pageKey：不参与页面权限控制，全员可见
     ],
   },

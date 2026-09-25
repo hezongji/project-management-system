@@ -34,6 +34,7 @@ import {
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { PageBackButton } from "@/components/layout/page-back-button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -64,6 +65,7 @@ import { AiAutofillButton } from "@/components/ai/ai-autofill-button";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth";
 import { ApiService, ApiError } from "@/services/api";
+import { WizardButton } from "@/components/onboarding";
 import { OrgService } from "@/services/org";
 import type { DeptNode, DeptMemberBrief } from "@/lib/org-tree";
 import {
@@ -592,19 +594,14 @@ export default function NewProjectWizard() {
     <div className="w-full space-y-6 p-4 md:p-6">
       {/* 头部 + 步骤条 */}
       <div className="flex items-center gap-4">
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => router.push("/projects")}
-        >
-          <ArrowLeft className="h-4 w-4" />
-        </Button>
+        <PageBackButton fallbackHref="/projects" className="-ml-2" />
         <div className="flex-1">
           <h1 className="text-2xl font-bold tracking-tight">新建项目</h1>
           <p className="text-sm text-muted-foreground">
             四步创建：基本信息 → 模板选择 → 成员与负责人 → 预览确认
           </p>
         </div>
+        <WizardButton wizardId="op:create-project" variant="full" />
       </div>
 
       <div className="flex items-center gap-1">

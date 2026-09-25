@@ -20,6 +20,7 @@ import { useQuery } from '@tanstack/react-query'
 import { FolderKanban, Table2 } from 'lucide-react'
 
 import { ProjectViewPicker } from '@/components/views/project-view-picker'
+import { PageBackButton } from '@/components/layout/page-back-button'
 import { api } from '@/services/api'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import {
@@ -95,6 +96,8 @@ function TableView() {
 export default function TableViewPage() {
   return (
     <div className="space-y-6">
+      {/* 智能返回：该页已不在侧边栏，唯一入口是项目详情「视图」弹窗等跳转，返回即回来源 */}
+      <PageBackButton fallbackHref="/projects" className="-ml-2" />
       <Suspense fallback={<div className="h-10 animate-pulse rounded bg-muted" />}>
         <ProjectViewPicker />
       </Suspense>

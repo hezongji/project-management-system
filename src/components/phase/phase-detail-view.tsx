@@ -40,6 +40,7 @@ import {
 } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { MobilePageHeader } from '@/components/mobile/page-header'
+import { PageBackButton, smartBack } from '@/components/layout/page-back-button'
 import { useToast } from '@/components/ui/use-toast'
 import { TaskKanban } from '@/components/phase/task-kanban'
 import { FileRequirementList } from '@/components/phase/file-requirement-list'
@@ -222,7 +223,7 @@ export default function PhaseDetailView({
               <span className="truncate">{phase.name}</span>
             </span>
           }
-          onBack={() => router.back()}
+          onBack={() => smartBack(router, `/projects/${projectId}`)}
         />
       </div>
 
@@ -230,6 +231,11 @@ export default function PhaseDetailView({
       <Card>
         <CardHeader className="pb-3">
           <div className="flex flex-wrap items-center gap-3">
+            {/* 桌面端智能返回（移动端用上方 MobilePageHeader，避免双返回） */}
+            <PageBackButton
+              fallbackHref={`/projects/${projectId}`}
+              className="hidden h-7 px-2 lg:inline-flex"
+            />
             <nav className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <Link
                 href="/projects"

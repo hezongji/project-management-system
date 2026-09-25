@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { WizardButton } from "@/components/onboarding";
 import {
   Select,
   SelectContent,
@@ -1124,6 +1125,8 @@ function PurchasePageInner() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <WizardButton wizardId="op:create-order" />
+          <WizardButton wizardId="deep:purchase" variant="full" />
           <Button size="sm" onClick={() => openCreate(false)}>
             <Plus className="mr-1 h-4 w-4" /> 新建订单
           </Button>

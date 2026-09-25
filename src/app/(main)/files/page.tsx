@@ -36,6 +36,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { TablePagination } from '@/components/ui/data-table'
 import { ListError } from '@/components/ui/list-error'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { WizardButton } from '@/components/onboarding'
 import {
   Dialog,
   DialogContent,
@@ -669,6 +670,8 @@ function FilesPageInner() {
           <h1 className="text-xl font-semibold">文件目录</h1>
         </div>
         <div className="ml-auto flex items-center gap-2">
+          <WizardButton wizardId="op:upload-file" />
+          <WizardButton wizardId="deep:files" variant="full" />
           <span className="text-sm text-muted-foreground">项目：</span>
           <Select value={projectId} onValueChange={(v) => setProjectId(v)}>
             <SelectTrigger className="w-72">
