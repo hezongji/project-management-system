@@ -28,6 +28,7 @@ import { useChatStore } from "@/store/chat";
 import { ApiService } from "@/services/api";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { notify, requestNotifyPermission } from "@/lib/notify";
+import { isDesktopApp } from "@/lib/pm-desktop";
 import type { Notification } from "@/types";
 
 const WS_URL = process.env.NEXT_PUBLIC_WS_URL || "http://localhost:3002";
@@ -202,6 +203,7 @@ export function SocketProvider({ children }: SocketProviderProps) {
           senderName?: string;
           type?: string;
           content?: string;
+          mentions?: string[] | null;
         };
         conversationId?: string;
       }) => {
@@ -212,17 +214,32 @@ export function SocketProvider({ children }: SocketProviderProps) {
           incrementUnread(1);
         }
 
-        if (
+        // 通知触发条件（P2-2 桌面壳增强）：
+        //   浏览器 = 仅页面隐藏（原语义不动）
+        //   桌面壳 = 页面隐藏 或 窗口未聚焦；@我的消息即使聚焦也强提醒（force）
+        //   @我同时会被服务端 notify:push 推送，10s/会话节流保证不重复弹
+        const desktop = isDesktopApp();
+        const hidden =
           typeof document !== "undefined" &&
-          document.visibilityState === "hidden"
-        ) {
+          document.visibilityState === "hidden";
+        const unfocused =
+          desktop && typeof document !== "undefined" && !document.hasFocus();
+        const mentionedMe =
+          desktop &&
+          Array.isArray(message.mentions) &&
+          !!meId &&
+          message.mentions.includes(meId);
+
+        if (hidden || unfocused || mentionedMe) {
           const senderName = message.senderName || "新消息";
+          const link = payload.conversationId
+            ? `/messages?conversation=${payload.conversationId}`
+            : "/messages";
           notify(
             senderName,
             messagePreview(message.type, message.content),
-            payload.conversationId
-              ? `/messages?conversation=${payload.conversationId}`
-              : "/messages",
+            link,
+            mentionedMe ? { force: true, throttleKey: link } : undefined,
           );
         }
       },
