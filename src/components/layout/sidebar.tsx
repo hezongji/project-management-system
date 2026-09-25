@@ -10,6 +10,7 @@
  * 风格沿用现有 Radix + tailwind 组件体系（Button/Badge/cn）。
  */
 
+import { isDesktopApp } from "@/lib/pm-desktop";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -549,6 +550,11 @@ interface SearchResults {
 }
 
 export function Header({ className }: HeaderProps) {
+  // 桌面壳内隐藏 Web 自绘窗口按钮（壳有原生标题栏，双套按钮冲突；owner 2026-09-25 指示）
+  const [inDesktopShell, setInDesktopShell] = useState(false);
+  useEffect(() => {
+    setInDesktopShell(isDesktopApp());
+  }, []);
   const { setMobileMenuOpen } = useAppStore();
   const { user } = useAuthStore();
   const router = useRouter();
@@ -806,7 +812,9 @@ export function Header({ className }: HeaderProps) {
             </div>
           </div>
 
-          {/* 窗口控制（最小化/最大化/关闭）—— 仅桌面端，独立于账号操作；暗色系提高亮度（9-07 审查） */}
+          {/* 窗口控制（最小化/最大化/关闭）—— 仅桌面端，独立于账号操作；暗色系提高亮度（9-07 审查）
+              桌面壳内不渲染：壳已有原生标题栏三键（避免双套按钮，2026-09-25） */}
+          {!inDesktopShell && (
           <div className="hidden items-center gap-0.5 border-l pl-2 sm:flex">
             <button
               type="button"
@@ -840,6 +848,7 @@ export function Header({ className }: HeaderProps) {
               <X className="h-4 w-4" />
             </button>
           </div>
+          )}
         </div>
       </div>
 
