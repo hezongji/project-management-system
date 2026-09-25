@@ -10,11 +10,12 @@
  * - /im 路由守卫：IM 有自己的四 Tab 壳，主布局不渲染 MobileTabBar 且不加 pb-16（防双 Tab）
  */
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { usePathname } from 'next/navigation'
 import { CheckSquare, FolderKanban, LayoutDashboard, UserRound } from 'lucide-react'
 import { AuthGuard } from '@/components/layout/auth-guard'
 import { Sidebar, Header } from '@/components/layout/sidebar'
+import { OfflineBanner } from '@/components/layout/offline-banner'
 import { AssistantPanel } from '@/components/ai/assistant-panel'
 import { MobileTabBar, MobileMoreSheet, type MobileTabBarItem } from '@/components/mobile'
 import { useIsMobile } from '@/hooks/use-is-mobile'
@@ -22,6 +23,7 @@ import { useAppStore } from '@/store/app'
 import { WizardProvider } from '@/components/onboarding'
 import { cn } from '@/lib/utils'
 import { GlobalConfirmProvider } from '@/lib/global-confirm'
+import { installChunkLoadGuard } from '@/lib/chunk-reload'
 
 /** 底部 4 Tab：首页/项目/待办/我的（无 href = onAction 开抽屉） */
 const MAIN_TABS: MobileTabBarItem[] = [
@@ -52,10 +54,15 @@ export default function MainLayout({
   const [moreOpen, setMoreOpen] = useState(false)
   const showMobileTab = isMobile && !isImRoute
 
+  // 发版后旧 chunk 404 自愈（§4.8「ChunkLoadError」P2 行）：全局监听一次
+  useEffect(() => installChunkLoadGuard(), [])
+
   return (
     <AuthGuard>
       <WizardProvider>
       <GlobalConfirmProvider />
+      {/* 桌面壳断网提示条（P2-3，浏览器不渲染） */}
+      <OfflineBanner />
       <div className="min-h-screen w-full">
         <Sidebar />
         <div className={cn('flex min-h-screen flex-col transition-all', sidebarOpen ? 'lg:pl-60' : 'lg:pl-16')}>
