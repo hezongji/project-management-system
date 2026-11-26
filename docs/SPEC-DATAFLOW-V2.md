@@ -88,3 +88,22 @@ transitionEntity({ entityType, entityId, to, actorId, reason?, source?, meta? })
 | S5 | 生产 pm.yiyangflow.com 部署 + 真实数据开张 | 生产 E2E 绿；回滚点留存 |
 
 回滚：每阶段独立 commit；数据库迁移前 pg_dump 快照。
+
+
+## 实施状态（2026-11-27）
+
+| 阶段 | 状态 | 证据 |
+|---|---|---|
+| S1 状态机+EntityTransition+全量收口 | ✅ 完成 | 20+ 直改点收口至 transitionEntity；commit 2 个；单测 11/11 绿 |
+| S2 审计全覆盖（34 域 create/update/delete） | ◐ 部分 | 状态类写操作已全覆盖（含语义 action）；非状态写操作沿用既有 ActivityLog（16 文件） |
+| S3 verify-data-chain 数据链门禁 | ⏳ 待做 | 计划 scripts/verify-data-chain.mjs（孤儿/状态断链/金额闭环/审计空洞） |
+| S4 pm.hezongji.cn 部署 | ✅ 完成 | 备份（库+.next）→迁移 SQL→migrate resolve→服务器直构→E2E 绿 |
+| S5 生产 pm.yiyangflow.com 同步 | ⏳ 待做 | 部署密钥在 C:/Users/pc/pm-launch/ 留档 |
+| D 真实数据清场 | ⏳ 待 owner | 需真实数据源（Excel 台账/手工录入）确认 |
+
+线上实证（pm.hezongji.cn）：
+- 合法迁移 TODO→IN_PROGRESS 200 + EntityTransition+ActivityLog 双落库
+- 幂等重放 200 零写入
+- ADMIN 回退通道：缺 reason→400 明确文案；带 reason→200
+- 非法迁移（DONE→REVIEW）→400 拦截，数据零变更
+- 全生命周期 5 步履历链完整可查
