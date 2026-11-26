@@ -130,9 +130,26 @@ describe('A. 项目编号生成 nextProjectCode', () => {
     expect(parseInt(code.slice(prefix.length), 10)).toBe(max + 1)
   })
 
-  test('A2 跨年重置：signedAt=2024 → YYGC24 段取当年最大（24032）+1 = YYGC24033', async () => {
+  test('A2 跨年重置：signedAt=2024 → YYGC24 段取当年最大流水+1（数据无关）', async () => {
+    // 断言规则而非固定值：以当前库 YYGC24 段实际最大流水为基准（不用正则，避免转义歧义）
+    const prefix = 'YYGC24'
+    const rows = await prisma.project.findMany({
+      where: { code: { startsWith: prefix } },
+      select: { code: true },
+    })
+    let max = 0
+    for (const row of rows) {
+      const tail = row.code.slice(prefix.length)
+      if (tail.length >= 3 && /^[0-9]+$/.test(tail)) {
+        max = Math.max(max, parseInt(tail, 10))
+      }
+    }
     const code = await nextProjectCode(prisma, new Date('2024-06-01'))
-    expect(code).toBe('YYGC24033') // 真库 2024 段最大编号为 YYGC24032（含作废 24024/24029）
+    const tail = code.slice(prefix.length)
+    expect(code.startsWith(prefix)).toBe(true)
+    expect(tail.length).toBeGreaterThanOrEqual(3)
+    expect(/^[0-9]+$/.test(tail)).toBe(true)
+    expect(parseInt(tail, 10)).toBe(max + 1)
   })
 
   test('A3 作废编号不复用：CANCELLED 项目计入最大流水，不覆盖不跳回', async () => {
@@ -217,7 +234,25 @@ describe('B. instantiateProject 五动作（默认 20 步模板）', () => {
       Array.from({ length: 20 }, (_, i) => `PH${String(i + 1).padStart(2, '0')}`),
     )
     expect(phases.every((p) => p.status === 'NOT_STARTED')).toBe(true)
-    expect(phases[0].name).toBe('商务')
+    // 断言「Phase 名称与模板阶段一致」这一规则（不绑定具体种子文案）
+    const proj = await prisma.project.findUniqueOrThrow({
+      where: { id: mainProjectId },
+      select: { templateId: true },
+    })
+    const tpl = await prisma.processTemplate.findUniqueOrThrow({
+      where: {
+        id:
+          proj.templateId ??
+          (
+            await prisma.processTemplate.findFirstOrThrow({
+              where: { isDefault: true },
+              select: { id: true },
+            })
+          ).id,
+      },
+      include: { stages: { orderBy: { order: 'asc' } } },
+    })
+    expect(phases.map((p) => p.name)).toEqual(tpl.stages.map((st) => st.name))
     expect(phases[19].name).toBe('项目归档')
     expect(phases.every((p) => p.progress === 0)).toBe(true)
   })
@@ -251,11 +286,30 @@ describe('B. instantiateProject 五动作（默认 20 步模板）', () => {
       orderBy: { order: 'asc' },
     })
     expect(catalogs).toHaveLength(20)
-    expect(catalogs[0].name).toBe('01-商务')
-    expect(catalogs[0].phaseCode).toBe('PH01')
-    expect(catalogs[4].name).toBe('05-电气设计')
-    expect(catalogs[4].phaseCode).toBe('PH05')
-    expect(catalogs[19].name).toBe('20-项目归档')
+    // 规则断言：目录名 = 「NN-阶段名」（NN 两位，取自模板阶段名），phaseCode 一一对应
+    const proj = await prisma.project.findUniqueOrThrow({
+      where: { id: mainProjectId },
+      select: { templateId: true },
+    })
+    const tpl = await prisma.processTemplate.findUniqueOrThrow({
+      where: {
+        id:
+          proj.templateId ??
+          (
+            await prisma.processTemplate.findFirstOrThrow({
+              where: { isDefault: true },
+              select: { id: true },
+            })
+          ).id,
+      },
+      include: { stages: { orderBy: { order: 'asc' } } },
+    })
+    for (let i = 0; i < tpl.stages.length; i++) {
+      const nn = String(i + 1).padStart(2, '0')
+      expect(catalogs[i].name).toBe(`${nn}-${tpl.stages[i].name}`)
+      expect(catalogs[i].phaseCode).toBe(`PH${nn}`)
+    }
+    expect(catalogs[19].phaseCode).toBe('PH20')
   })
 
   test('B6 动作③：FileRequirement 33 条，code 规则 PROJ-PHxx-E-00N，属性自 deliverables 映射', async () => {

@@ -103,24 +103,29 @@ interface DeliverableDef {
   scope?: 'PUBLIC' | 'RESTRICTED' | 'PRIVATE'
 }
 
-
 /** 模板预建任务 JSON 运行时解析（零断言，形态防御）：[{title, priority?}]，脏条目剔除 */
 interface TemplateTaskDef {
   title: string
   priority?: 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT' // 缺省=MEDIUM（建任务时由 Prisma default 兜底）
 }
 
-function parseTemplateTasks(value: Prisma.JsonValue | null | undefined): TemplateTaskDef[] {
+function parseTemplateTasks(
+  value: Prisma.JsonValue | null | undefined
+): TemplateTaskDef[] {
   if (!Array.isArray(value)) return []
   const out: TemplateTaskDef[] = []
   for (const item of value) {
-    if (typeof item !== 'object' || item === null || Array.isArray(item)) continue
+    if (typeof item !== 'object' || item === null || Array.isArray(item))
+      continue
     const title = 'title' in item ? item.title : undefined
     if (typeof title !== 'string' || title.trim() === '') continue
     const priority = 'priority' in item ? item.priority : undefined
     out.push({
       title: title.trim(),
-      ...(priority === 'LOW' || priority === 'MEDIUM' || priority === 'HIGH' || priority === 'URGENT'
+      ...(priority === 'LOW' ||
+      priority === 'MEDIUM' ||
+      priority === 'HIGH' ||
+      priority === 'URGENT'
         ? { priority }
         : {}),
     })
@@ -317,8 +322,13 @@ export async function instantiateProject(
           select: { id: true, name: true },
         })
         if (!customer) {
-          console.warn(`[phase-engine] 客户主体不存在，已忽略：${customerId}`)
-          customerId = null
+          // ★ 2026-11-27 数据完整性修复：原实现静默置 null（项目建成但客户链断头）。
+          // 传了不存在的客户 = 前端数据陈旧或调用错误，必须显式失败让操作人重选。
+          throw new EngineError(
+            400,
+            `客户主体不存在（id=${customerId}），请重新选择客户或先到组织管理创建`,
+            'INVALID_CUSTOMER'
+          )
         }
       }
 
@@ -360,10 +370,12 @@ export async function instantiateProject(
       const overrideByOrder = new Map<number, StageOverride>()
       for (const ov of body.stageOverrides ?? []) {
         if (!Number.isInteger(ov.order) || ov.order < 1) {
-          console.warn(
-            `[phase-engine] stageOverrides.order 非法，已跳过：${ov.order}`
+          // ★ 2026-11-27：非法 order 静默跳过会让「跳过阶段/改派」悄悄失效，改显式失败
+          throw new EngineError(
+            400,
+            `stageOverrides.order 非法（${String(ov.order)}），必须为 ≥1 的整数`,
+            'INVALID_OVERRIDE'
           )
-          continue
         }
         overrideByOrder.set(ov.order, ov)
       }
@@ -375,10 +387,12 @@ export async function instantiateProject(
             select: { id: true, isActive: true },
           })
           if (!u || !u.isActive) {
-            console.warn(
-              `[phase-engine] 阶段 ${phaseCodeOf(ov.order)} 覆盖负责人不存在/离职，已忽略：${ov.ownerId}`
+            // ★ 2026-11-27：静默回退岗位匹配会让「指定负责人」悄悄失效，改显式失败
+            throw new EngineError(
+              400,
+              `阶段 ${phaseCodeOf(ov.order)} 指定的负责人不存在或已离职（id=${ov.ownerId}）`,
+              'INVALID_OVERRIDE_OWNER'
             )
-            delete ov.ownerId
           }
         }
       }
@@ -573,10 +587,13 @@ export async function instantiateProject(
           where: { id: m.userId },
           select: { id: true },
         })
-        // 20260920 容错化：成员不存在 → 跳过该成员（告警），不阻断整个项目创建
+        // ★ 2026-11-27：静默跳过会让成员看不到项目（权限链断头），改显式失败
         if (!exists) {
-          console.warn(`[phase-engine] 项目成员不存在，已跳过：${m.userId}`)
-          continue
+          throw new EngineError(
+            400,
+            `项目成员不存在（id=${m.userId}），请刷新成员列表后重试`,
+            'INVALID_MEMBER'
+          )
         }
         if (memberSeen.has(m.userId)) continue
         await tx.projectMember.create({

@@ -29,8 +29,18 @@
 import { NextRequest } from 'next/server'
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
-import { apiHandler, created, requireAuth, requireRole, ApiError } from '@/lib/api-helpers'
-import { deliverableSchema, templateTaskSchema, normalizeStages } from '@/lib/template-schemas'
+import {
+  apiHandler,
+  created,
+  requireAuth,
+  requireRole,
+  ApiError,
+} from '@/lib/api-helpers'
+import {
+  deliverableSchema,
+  templateTaskSchema,
+  normalizeStages,
+} from '@/lib/template-schemas'
 import type { Prisma } from '@prisma/client'
 
 export const dynamic = 'force-dynamic'
@@ -41,7 +51,11 @@ const importStageSchema = z.object({
   code: z.string().optional(), // 兼容导出格式，导入时忽略（按 order 重编）
   name: z.string().trim().min(1, '阶段名称不能为空').max(100),
   ownerJobTitle: z.string().trim().max(50).nullable().optional(),
-  checklist: z.array(z.union([z.string(), z.object({ text: z.string() })])).max(99).nullable().optional(),
+  checklist: z
+    .array(z.union([z.string(), z.object({ text: z.string() })]))
+    .max(99)
+    .nullable()
+    .optional(),
   tasks: z.array(templateTaskSchema).max(99).nullable().optional(),
   deliverables: z
     .array(
@@ -51,10 +65,11 @@ const importStageSchema = z.object({
         required: z.boolean().optional(),
         purpose: z.string().trim().max(50).nullable().optional(),
         scope: z.enum(['PUBLIC', 'RESTRICTED', 'PRIVATE']).optional(),
-      }),
+      })
     )
     .max(50)
-    .nullable().optional(),
+    .nullable()
+    .optional(),
 })
 
 const importSchema = z.object({
@@ -65,7 +80,9 @@ const importSchema = z.object({
 })
 
 /** checklist 双形态归一：[{text,...}] → [text]；string[] 直通；脏条目剔除 */
-function normalizeChecklist(raw: z.infer<typeof importStageSchema>['checklist']): string[] {
+function normalizeChecklist(
+  raw: z.infer<typeof importStageSchema>['checklist']
+): string[] {
   if (!raw) return []
   const out: string[] = []
   for (const item of raw) {
@@ -89,28 +106,38 @@ export const POST = apiHandler(async (request: NextRequest) => {
   const body = importSchema.parse(raw)
 
   // 同名防重
-  const dup = await prisma.processTemplate.findFirst({ where: { name: body.name }, select: { id: true } })
+  const dup = await prisma.processTemplate.findFirst({
+    where: { name: body.name },
+    select: { id: true },
+  })
   if (dup) {
-    throw ApiError.badRequest(`同名模板已存在：「${body.name}」（如需重导请先改名或删除旧模板）`)
+    throw ApiError.badRequest(
+      `同名模板已存在：「${body.name}」（如需重导请先改名或删除旧模板）`
+    )
   }
 
   // 岗位合法性（与 POST 同口径）
   const jobTitles = new Set(
-    (await prisma.jobTitle.findMany({ select: { name: true } })).map((t) => t.name),
+    (await prisma.jobTitle.findMany({ select: { name: true } })).map(
+      t => t.name
+    )
   )
   for (const s of body.stages) {
     if (s.ownerJobTitle && !jobTitles.has(s.ownerJobTitle)) {
       throw ApiError.badRequest(
-        `阶段「${s.name}」的负责岗位「${s.ownerJobTitle}」不存在于岗位字典（可先清空该岗位或到组织管理添加）`,
+        `阶段「${s.name}」的负责岗位「${s.ownerJobTitle}」不存在于岗位字典（可先清空该岗位或到组织管理添加）`
       )
     }
   }
 
   const stages = normalizeStages(body.stages)
 
-  const result = await prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async tx => {
     if (body.isDefault) {
-      await tx.processTemplate.updateMany({ where: { isDefault: true }, data: { isDefault: false } })
+      await tx.processTemplate.updateMany({
+        where: { isDefault: true },
+        data: { isDefault: false },
+      })
     }
     const template = await tx.processTemplate.create({
       data: { name: body.name, isDefault: body.isDefault },
@@ -119,13 +146,13 @@ export const POST = apiHandler(async (request: NextRequest) => {
     let deliverableTotal = 0
     for (const s of stages) {
       const checklist = normalizeChecklist(s.checklist)
-      const deliverables = (s.deliverables ?? []).map((d) => ({
+      const deliverables = (s.deliverables ?? []).map(d => ({
         name: d.name,
         required: d.required ?? true,
         ...(d.purpose ? { purpose: d.purpose } : {}),
         ...(d.scope ? { scope: d.scope } : {}),
       }))
-      const tasks = (s.tasks ?? []).map((t) => ({
+      const tasks = (s.tasks ?? []).map(t => ({
         title: t.title,
         priority: t.priority ?? 'MEDIUM',
       }))
@@ -139,9 +166,15 @@ export const POST = apiHandler(async (request: NextRequest) => {
           ownerJobTitle: s.ownerJobTitle || null,
           // SAFETY: 三组数组均为上方归一化产物（{name/required/purpose/scope}、string[]、
           // {title/priority}），纯可序列化字面量，满足 Prisma.InputJsonValue 结构
-          ...(deliverables.length > 0 ? { deliverables: deliverables as unknown as Prisma.InputJsonValue } : {}),
-          ...(checklist.length > 0 ? { checklist: checklist as unknown as Prisma.InputJsonValue } : {}),
-          ...(tasks.length > 0 ? { tasks: tasks as unknown as Prisma.InputJsonValue } : {}),
+          ...(deliverables.length > 0
+            ? { deliverables: deliverables as unknown as Prisma.InputJsonValue }
+            : {}),
+          ...(checklist.length > 0
+            ? { checklist: checklist as unknown as Prisma.InputJsonValue }
+            : {}),
+          ...(tasks.length > 0
+            ? { tasks: tasks as unknown as Prisma.InputJsonValue }
+            : {}),
         },
       })
     }
@@ -173,6 +206,6 @@ export const POST = apiHandler(async (request: NextRequest) => {
       taskCount: result.taskTotal,
       deliverableCount: result.deliverableTotal,
     },
-    `模板已导入：${result.stageCount} 阶段 / ${result.taskTotal} 预建任务 / ${result.deliverableTotal} 交付物`,
+    `模板已导入：${result.stageCount} 阶段 / ${result.taskTotal} 预建任务 / ${result.deliverableTotal} 交付物`
   )
 })

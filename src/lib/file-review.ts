@@ -228,30 +228,6 @@ async function logAccess(
   return true
 }
 
-/** 记 ActivityLog（状态流转 + 备注/意见） */
-async function logActivity(
-  tx: Tx,
-  req: RequirementContext,
-  userId: string,
-  action: string,
-  from: FileStatusFm,
-  to: FileStatusFm,
-  note: string
-): Promise<void> {
-  await tx.activityLog.create({
-    data: {
-      projectId: req.projectId,
-      userId,
-      action,
-      detail: {
-        requirementId: req.id,
-        name: req.name,
-        status: [from, to],
-        note,
-      },
-    },
-  })
-}
 
 // ───────────────────────────── 公开接口（§7.7）─────────────────────────────
 
@@ -277,7 +253,14 @@ export async function approveRequirement(
       actorId: userId,
       activityAction: 'file.approve',
       reason: comment || '审核通过',
-      meta: { name: req.name, code: req.code },
+      // 兼容旧 ActivityLog detail 契约（requirementId/name/status/note），供历史查询与报表读取
+      meta: {
+        requirementId: req.id,
+        name: req.name,
+        code: req.code,
+        status: [req.status, 'APPROVED'],
+        note: comment,
+      },
     })
     const logCreated = await logAccess(tx, req, userId, 'APPROVE')
     const notifiedUserIds = await notifyOwner(tx, req, 'APPROVED', comment)
@@ -317,7 +300,13 @@ export async function rejectRequirement(
       actorId: userId,
       activityAction: 'file.reject',
       reason: comment || '审核驳回（未填写意见）',
-      meta: { name: req.name, code: req.code },
+      meta: {
+        requirementId: req.id,
+        name: req.name,
+        code: req.code,
+        status: [req.status, 'REJECTED'],
+        note: comment,
+      },
     })
     const logCreated = await logAccess(tx, req, userId, 'REJECT')
     const notifiedUserIds = await notifyOwner(tx, req, 'REJECTED', comment)
@@ -357,7 +346,13 @@ export async function markRequirementNA(
       actorId: userId,
       activityAction: 'file.na',
       reason,
-      meta: { name: req.name, code: req.code },
+      meta: {
+        requirementId: req.id,
+        name: req.name,
+        code: req.code,
+        status: [req.status, 'NA'],
+        note: reason,
+      },
     })
     return {
       requirementId,
@@ -396,7 +391,13 @@ export async function obsoleteRequirement(
       actorId: userId,
       activityAction: 'file.obsolete',
       reason,
-      meta: { name: req.name, code: req.code },
+      meta: {
+        requirementId: req.id,
+        name: req.name,
+        code: req.code,
+        status: [req.status, 'OBSOLETED'],
+        note: reason,
+      },
     })
     return {
       requirementId,
@@ -429,50 +430,88 @@ export async function remindDueRequirements(
   const now = options.now ?? new Date()
   const horizon = new Date(now.getTime() + daysBefore * 24 * 60 * 60 * 1000)
 
-  return prisma.$transaction(async tx => {
-    const reqs = await tx.fileRequirement.findMany({
-      where: {
-        status: { in: ['WAITING', 'SUBMITTED', 'REVIEWING'] },
-        dueDate: { not: null, lte: horizon },
-      },
-      select: {
-        id: true,
-        name: true,
-        code: true,
-        phaseCode: true,
-        projectId: true,
-        ownerId: true,
-        dueDate: true,
-      },
-      orderBy: { dueDate: 'asc' },
-    })
-
-    let created = 0
-    let skipped = 0
-    let noOwner = 0
-    const notified: string[] = []
-
-    for (const r of reqs) {
-      const ownerId = r.ownerId ?? (await resolveProjectOwner(tx, r.projectId))
-      if (!ownerId) {
-        noOwner++
-        continue
-      }
-
-      // 幂等：责任人名下已有未完成的同名 FILE_REQ 待办则跳过
-      const existing = await tx.todoItem.findFirst({
+  // ★ 生产性能修复（2026-11-27 体检）：原实现在单个交互式事务内「逐条 findFirst +
+  // 逐条 create」，线上 2737 条交付物时 round-trip 破 5s 默认事务超时 →
+  // Transaction not found 全量回滚（催办功能实际失效）。
+  // 现改为：①批量预取已有待办（一次查询）②批量预取项目负责人（一次查询）
+  // ③内存判定后批量 createMany ④事务超时显式放宽到 120s 兜底。
+  return prisma.$transaction(
+    async (tx) => {
+      const reqs = await tx.fileRequirement.findMany({
         where: {
-          sourceType: 'FILE_REQ',
-          sourceId: r.id,
-          userId: ownerId,
-          doneAt: null,
+          status: { in: ['WAITING', 'SUBMITTED', 'REVIEWING'] },
+          dueDate: { not: null, lte: horizon },
         },
-        select: { id: true },
+        select: {
+          id: true,
+          name: true,
+          code: true,
+          phaseCode: true,
+          projectId: true,
+          ownerId: true,
+          dueDate: true,
+        },
+        orderBy: { dueDate: 'asc' },
       })
-      if (existing) {
-        skipped++
-        continue
+
+      let created = 0
+      let skipped = 0
+      let noOwner = 0
+      const notified: string[] = []
+      if (reqs.length === 0) {
+        return { scanned: 0, created: 0, skipped: 0, noOwner: 0, notifiedUserIds: [] }
       }
+
+      // ① 批量预取：已存在的未完成 FILE_REQ 待办（sourceId:userId 集合）
+      const reqIds = reqs.map((r) => r.id)
+      const existingTodos = await tx.todoItem.findMany({
+        where: { sourceType: 'FILE_REQ', sourceId: { in: reqIds }, doneAt: null },
+        select: { sourceId: true, userId: true },
+      })
+      const hasTodo = new Set(existingTodos.map((t) => `${t.sourceId}:${t.userId}`))
+
+      // ② 批量预取：涉及项目的 OWNER（兜底责任人），一次查询成 map
+      const projectIds = Array.from(new Set(reqs.filter((r) => !r.ownerId).map((r) => r.projectId)))
+      const ownerRows = projectIds.length
+        ? await tx.projectMember.findMany({
+            where: { projectId: { in: projectIds }, role: 'OWNER' },
+            select: { projectId: true, userId: true },
+          })
+        : []
+      const ownerByProject = new Map<string, string>()
+      for (const o of ownerRows) {
+        if (!ownerByProject.has(o.projectId)) ownerByProject.set(o.projectId, o.userId)
+      }
+
+      const todoBatch: Array<{
+        userId: string
+        title: string
+        sourceType: 'FILE_REQ'
+        sourceId: string
+        link: string
+        dueAt: Date
+        priority: 'HIGH' | 'MEDIUM'
+      }> = []
+      const notifBatch: Array<{
+        userId: string
+        type: 'FILE_DUE_SOON'
+        title: string
+        body: string
+        link: string
+      }> = []
+      const pushBatch: Array<{ userId: string; title: string; body: string; link: string }> = []
+
+      for (const r of reqs) {
+        const ownerId = r.ownerId ?? ownerByProject.get(r.projectId) ?? null
+        if (!ownerId) {
+          noOwner++
+          continue
+        }
+        // 幂等：责任人名下已有未完成 FILE_REQ 待办 → 跳过（内存判定）
+        if (hasTodo.has(`${r.id}:${ownerId}`)) {
+          skipped++
+          continue
+        }
 
       const dueDate = r.dueDate as Date
       const overdue = dueDate.getTime() < now.getTime()
@@ -483,8 +522,7 @@ export async function remindDueRequirements(
         ? `「${r.name}」已超过截止日期（${dueStr}），请尽快提交`
         : `「${r.name}」将于 ${dueStr} 到期，请尽快提交`
 
-      await tx.todoItem.create({
-        data: {
+        todoBatch.push({
           userId: ownerId,
           title: `【催办】${r.name}`,
           sourceType: 'FILE_REQ',
@@ -492,25 +530,31 @@ export async function remindDueRequirements(
           link,
           dueAt: dueDate,
           priority: overdue ? 'HIGH' : 'MEDIUM',
-        },
-      })
-      await tx.notification.create({
-        data: { userId: ownerId, type: 'FILE_DUE_SOON', title, body, link },
-      })
-      await pushNotify(tx, ownerId, title, body, link)
+        })
+        notifBatch.push({ userId: ownerId, type: 'FILE_DUE_SOON', title, body, link })
+        pushBatch.push({ userId: ownerId, title, body, link })
 
-      created++
-      if (!notified.includes(ownerId)) notified.push(ownerId)
-    }
+        created++
+        if (!notified.includes(ownerId)) notified.push(ownerId)
+      }
 
-    return {
-      scanned: reqs.length,
-      created,
-      skipped,
-      noOwner,
-      notifiedUserIds: notified,
-    }
-  })
+      // ③ 批量落库（createMany 单语句；IM push 仍逐用户 pg_notify，量级=受影响用户数）
+      if (todoBatch.length > 0) await tx.todoItem.createMany({ data: todoBatch })
+      if (notifBatch.length > 0) await tx.notification.createMany({ data: notifBatch })
+      for (const p of pushBatch) {
+        await pushNotify(tx, p.userId, p.title, p.body, p.link)
+      }
+
+      return {
+        scanned: reqs.length,
+        created,
+        skipped,
+        noOwner,
+        notifiedUserIds: notified,
+      }
+    },
+    { timeout: 120_000, maxWait: 15_000 },
+  )
 }
 
 /** 项目负责人 userId（无则 null） */

@@ -30,11 +30,14 @@ describe('purchase-workflow V3', () => {
       }
     })
 
-    it('COMPLETED 只能从 PARTIAL 进入', () => {
+    it('COMPLETED 可从 PARTIAL / SHIPPED / ORDERED / PREPARING 进入（到货可先于付款/发货登记）', () => {
+      // ★ 2026-11-27 调整：到货清点全收齐时，订单可能仍处于 ORDERED/PREPARING（采购未及
+      // 登记付款/发货）或 SHIPPED。若只允许 PARTIAL→COMPLETED，真实场景会被卡死在中间态
+      // （工作流断链）。goods-arrivals confirm / arrivals 路由按实际收货量直接推进。
       const sources = Object.entries(ORDER_TRANSITIONS)
         .filter(([, tos]) => (tos as string[]).includes('COMPLETED'))
         .map(([from]) => from)
-      expect(sources).toEqual(['PARTIAL'])
+      expect(sources.sort()).toEqual(['ORDERED', 'PARTIAL', 'PREPARING', 'SHIPPED'])
     })
   })
 
