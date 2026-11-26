@@ -267,6 +267,18 @@ export function handleApiError(error: unknown): NextResponse {
     const e = error as Error & { status: number; code?: string }
     return fail(e.status, e.message, e.code)
   }
+  // 状态机 TransitionError / phase-engine EngineError（status/code/message 结构同构）：
+  // 鸭子类型映射为 4xx 业务响应（DataFlow V2；保持 api-helpers 零业务模块依赖）
+  if (
+    error instanceof Error &&
+    typeof (error as { status?: unknown }).status === 'number'
+  ) {
+    const st = (error as unknown as { status: number }).status
+    if (st >= 400 && st < 500) {
+      const e = error as Error & { status: number; code?: string }
+      return fail(e.status, e.message, e.code)
+    }
+  }
   if (error instanceof ZodError) {
     // 20260920 容错性优化：message 附带字段级明细（前 3 条），便于用户/前端定位问题；
     // errors 数组保持原样，结构化消费方不受影响
