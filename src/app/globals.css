@@ -866,14 +866,61 @@
    位置：无层（unlayered）→ 优先级高于 Tailwind utilities，无需 !important。
    ══════════════════════════════════════════════════════════════════════════ */
 
-/* ── 字体：SF Pro 优先（macOS 原生字形），中文回退苹方 ── */
+/* ══════════════════════════════════════════════════════════════════════
+   macOS 主题字体体系（2026-11-27 全站统一）
+   目标：与苹果系统默认字体一致 —— 拉丁 SF Pro，中文苹方（PingFang SC）。
+   现实约束：SF Pro / 苹方为 Apple 授权字体，不可再分发；非 Apple 平台用
+             合法开源近似字体兜底（Geist ≈ SF Pro；Noto Sans SC ≈ 苹方）。
+   顺序策略：真苹果字体在前 → 近似字体在后；浏览器按字符逐字回退，
+             所以拉丁走 SF/Geist、中文走 苹方/Noto，互不干扰。
+   ══════════════════════════════════════════════════════════════════════ */
+
+/* 变量定义：其它规则统一引用，避免散落 */
+.macos,
+.macos-dark {
+  --app-font-sans:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "SF Pro",
+    "Geist Variable", "Helvetica Neue",
+    /* 中文：苹果苹方优先，其次冬青黑体，再退开源 Noto Sans SC */
+    "PingFang SC", "Hiragino Sans GB", "Noto Sans SC Variable",
+    "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --app-font-mono:
+    "SF Mono", "SFMono-Regular", ui-monospace, "Geist Mono Variable",
+    Menlo, Consolas, "Liberation Mono", monospace;
+}
+
+/* ① 根与正文 */
 .macos body,
-.macos-dark body {
-  font-family:
-    -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
-    var(--font-inter), "Helvetica Neue", "PingFang SC", "HarmonyOS Sans SC",
-    "MiSans", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+.macos-dark body,
+.macos,
+.macos-dark {
+  font-family: var(--app-font-sans);
   letter-spacing: -0.011em; /* macOS 字距略收，更贴近系统渲染 */
+}
+
+/* ② 全部文本元素继承（:where 零特异性，不压过 .font-mono 等工具类） */
+.macos :where(h1, h2, h3, h4, h5, h6, p, span, div, li, dl, dt, dd, td, th,
+  label, a, strong, em, b, i, small, blockquote, figcaption, summary, legend,
+  button, input, textarea, select, optgroup, option) {
+  font-family: var(--app-font-sans);
+}
+
+/* ③ 等宽区（项目编号 CG-/YYGC-、代码、快捷键）→ SF Mono 体系 */
+.macos :where(code, pre, kbd, samp, var, tt),
+.macos .font-mono,
+.macos-dark :where(code, pre, kbd, samp, var, tt),
+.macos-dark .font-mono {
+  font-family: var(--app-font-mono);
+  letter-spacing: 0; /* 等宽不加负字距，避免编号挤在一起 */
+}
+
+/* ④ 数字表格化排版沿用系统等宽数字特性（SF Pro 的 tnum） */
+.macos .tabular,
+.macos .stat-number,
+.macos-dark .tabular,
+.macos-dark .stat-number {
+  font-family: var(--app-font-sans);
+  font-variant-numeric: tabular-nums;
 }
 
 /* ── 侧栏 vibrancy：毛玻璃 + 饱和度提升（Finder/Mail 侧栏材质） ── */

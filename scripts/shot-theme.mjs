@@ -46,12 +46,15 @@ await page.evaluate(
       localStorage.setItem('auth-user', JSON.stringify(u))
       localStorage.setItem(
         'auth-storage',
-        JSON.stringify({ state: { user: u, isAuthenticated: true }, version: 0 }),
+        JSON.stringify({
+          state: { user: u, isAuthenticated: true },
+          version: 0,
+        })
       )
     }
     localStorage.setItem('theme', theme)
   },
-  [token, user, THEME],
+  [token, user, THEME]
 )
 
 const shots = [
@@ -62,18 +65,24 @@ const shots = [
   ['purchase', '/purchase'],
 ]
 for (const [name, path] of shots) {
-  await page.goto(`${BASE}${path}`, { waitUntil: 'networkidle', timeout: 45000 })
-  await page.evaluate((t) => {
+  await page.goto(`${BASE}${path}`, {
+    waitUntil: 'networkidle',
+    timeout: 45000,
+  })
+  await page.evaluate(t => {
     document.documentElement.className = t
   }, THEME)
   await page.waitForTimeout(1200)
-  await page.screenshot({ path: `${OUT}/${THEME}-${name}.png`, fullPage: false })
+  await page.screenshot({
+    path: `${OUT}/${THEME}-${name}.png`,
+    fullPage: false,
+  })
   console.log(`shot ${name}`)
 }
 
 // ③ 主题切换器所在的下拉也拍一张（验证选项已注册）
 await page.goto(`${BASE}/`, { waitUntil: 'networkidle' })
-await page.evaluate((t) => {
+await page.evaluate(t => {
   document.documentElement.className = t
 }, THEME)
 await page.waitForTimeout(800)

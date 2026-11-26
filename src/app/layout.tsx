@@ -1,6 +1,10 @@
 import { BRAND } from '@/lib/brand'
 import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
+// ★ macOS 主题字体（2026-11-27）：Apple 原生字体缺失平台（Windows/Linux）的合法近似兜底
+//   Geist Variable ≈ SF Pro（OFL）；Noto Sans SC Variable ≈ 苹方（OFL，按 unicode-range 分片按需下载）
+import "@fontsource-variable/geist";
+import "@fontsource-variable/noto-sans-sc";
 import "./globals.css";
 import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/toaster";
