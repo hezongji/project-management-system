@@ -180,3 +180,9 @@ pm-app-android/*.jks
 pm-app-android/keystore/
 pm-app-android/app/build/
 pm-app-android/.idea/
+
+# 数据导出产物（本地临时，不入库）
+pm_export/
+pm_one/
+pm_export.tar.gz
+pm_one.tar.gz

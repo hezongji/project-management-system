@@ -1,4 +1,0 @@
-json_agg
-"[{""requestcode"":""PR-DEMO25031-005"",""requester"":""孙若清"",""requeststatus"":""DECOMPOSED"",""title"":""电柜制作元器件"",""items"":2}, 
- {""requestcode"":""PR-DEMO25031-006"",""requester"":""孙若清"",""requeststatus"":""PROCESSING"",""title"":""输送线易损件备件"",""items"":2}, 
- {""requestcode"":""PR-DEMO25031-007"",""requester"":""陈牧之"",""requeststatus"":""DECOMPOSED"",""title"":""DEMO25031-Excel导入清单（2026-08-24）"",""items"":356}]"
