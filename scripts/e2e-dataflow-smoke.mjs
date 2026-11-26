@@ -6,13 +6,22 @@
  * 用法：node scripts/e2e-dataflow-smoke.mjs [baseUrl]
  */
 const BASE = process.argv[2] || 'https://pm.hezongji.cn'
-const { email, password } = { email: process.env.E2E_USER || 'chenmuzhi', password: process.env.E2E_PASS || 'cmz@1234' } // 测试库唯一在职 ADMIN（DB 实查 2026-11-27）
+const { email, password } = {
+  email: process.env.E2E_USER || 'chenmuzhi',
+  password: process.env.E2E_PASS || 'cmz@1234',
+} // 测试库唯一在职 ADMIN（DB 实查 2026-11-27）
 
 let token = ''
-let passed = 0, failed = 0
+let passed = 0,
+  failed = 0
 const ok = (name, cond, extra = '') => {
-  if (cond) { passed++; console.log(`  ✓ ${name}${extra ? ' — ' + extra : ''}`) }
-  else { failed++; console.log(`  ✗ ${name}${extra ? ' — ' + extra : ''}`) }
+  if (cond) {
+    passed++
+    console.log(`  ✓ ${name}${extra ? ' — ' + extra : ''}`)
+  } else {
+    failed++
+    console.log(`  ✗ ${name}${extra ? ' — ' + extra : ''}`)
+  }
 }
 
 async function api(method, path, body) {
@@ -25,7 +34,9 @@ async function api(method, path, body) {
     body: body ? JSON.stringify(body) : undefined,
   })
   let json = null
-  try { json = await res.json() } catch {}
+  try {
+    json = await res.json()
+  } catch {}
   return { status: res.status, json }
 }
 
@@ -58,7 +69,10 @@ async function main() {
     const phTasks = await api('GET', `/api/phases/${ph.id}`)
     const list = phTasks.json?.data?.tasks ?? []
     for (const t of list) {
-      if (t.status === 'TODO' || t.status === 'IN_PROGRESS') { taskId = t.id; break outer }
+      if (t.status === 'TODO' || t.status === 'IN_PROGRESS') {
+        taskId = t.id
+        break outer
+      }
     }
   }
   ok('找到可操作任务', !!taskId, taskId ?? 'none')
@@ -71,9 +85,14 @@ async function main() {
 async function runFlow(taskId, cur) {
   const target = cur === 'TODO' ? 'IN_PROGRESS' : 'DONE'
   const patch = await api('PATCH', `/api/tasks/${taskId}`, {
-    status: target, reason: 'E2E 冒烟：合法迁移验证',
+    status: target,
+    reason: 'E2E 冒烟：合法迁移验证',
   })
-  ok(`合法迁移 ${cur}→${target}`, patch.status === 200, `status=${patch.status}`)
+  ok(
+    `合法迁移 ${cur}→${target}`,
+    patch.status === 200,
+    `status=${patch.status}`
+  )
 
   // ④ 幂等：重复同一状态 → 200 且零写入（API 层无法直接断言行数，验证不报错）
   const again = await api('PATCH', `/api/tasks/${taskId}`, { status: target })
@@ -83,9 +102,14 @@ async function runFlow(taskId, cur) {
   //   wanghaojie 是 ADMIN，会走回退通道要求 reason；不带 reason → 400 REASON_REQUIRED
   if (target === 'DONE') {
     const bad = await api('PATCH', `/api/tasks/${taskId}`, { status: 'TODO' })
-    ok('回退缺 reason 被拒', bad.status === 400, `status=${bad.status} code=${bad.json?.code ?? ''}`)
+    ok(
+      '回退缺 reason 被拒',
+      bad.status === 400,
+      `status=${bad.status} code=${bad.json?.code ?? ''}`
+    )
     const revert = await api('PATCH', `/api/tasks/${taskId}`, {
-      status: 'TODO', reason: 'E2E 冒烟：ADMIN 回退通道验证',
+      status: 'TODO',
+      reason: 'E2E 冒烟：ADMIN 回退通道验证',
     })
     ok('ADMIN 回退通道', revert.status === 200, `status=${revert.status}`)
   }
@@ -96,4 +120,7 @@ function finish() {
   process.exit(failed > 0 ? 1 : 0)
 }
 
-main().catch((e) => { console.error('E2E FATAL:', e.message); process.exit(2) })
+main().catch(e => {
+  console.error('E2E FATAL:', e.message)
+  process.exit(2)
+})

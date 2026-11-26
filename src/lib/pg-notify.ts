@@ -24,11 +24,11 @@ const IM_EVENTS_CHANNEL = 'im_events'
  */
 export async function pgNotify(
   tx: Db,
-  payload: Record<string, unknown>,
+  payload: Record<string, unknown>
 ): Promise<void> {
   await tx.$executeRawUnsafe(
     'SELECT pg_notify($1, $2)',
     IM_EVENTS_CHANNEL,
-    JSON.stringify(payload),
+    JSON.stringify(payload)
   )
 }

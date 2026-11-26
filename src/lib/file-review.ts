@@ -122,7 +122,10 @@ interface RequirementContext {
   project: { code: string; name: string; isArchived: boolean }
 }
 
-async function getRequirementContext(tx: Tx, id: string): Promise<RequirementContext> {
+async function getRequirementContext(
+  tx: Tx,
+  id: string
+): Promise<RequirementContext> {
   const req = await tx.fileRequirement.findUnique({
     where: { id },
     select: {
@@ -141,7 +144,10 @@ async function getRequirementContext(tx: Tx, id: string): Promise<RequirementCon
 }
 
 /** 条目责任人：ownerId 优先，为空兜底项目负责人（ProjectMember OWNER），仍无则 null */
-async function resolveOwnerId(tx: Tx, req: RequirementContext): Promise<string | null> {
+async function resolveOwnerId(
+  tx: Tx,
+  req: RequirementContext
+): Promise<string | null> {
   if (req.ownerId) return req.ownerId
   const owner = await tx.projectMember.findFirst({
     where: { projectId: req.projectId, role: 'OWNER' },
@@ -161,7 +167,7 @@ async function pushNotify(
   userId: string,
   title: string,
   body: string,
-  link: string,
+  link: string
 ): Promise<void> {
   await pgNotify(tx, {
     event: 'notify:push',
@@ -181,14 +187,16 @@ async function notifyOwner(
   tx: Tx,
   req: RequirementContext,
   verdict: 'APPROVED' | 'REJECTED',
-  comment: string,
+  comment: string
 ): Promise<string[]> {
   const target = await resolveOwnerId(tx, req)
   if (!target) return []
 
   const approved = verdict === 'APPROVED'
   const type: NotifType = approved ? 'FILE_APPROVED' : 'FILE_PENDING_REVIEW'
-  const title = approved ? `文件已通过审核：${req.name}` : `文件被驳回：${req.name}`
+  const title = approved
+    ? `文件已通过审核：${req.name}`
+    : `文件被驳回：${req.name}`
   const body = approved
     ? comment
       ? `审核意见：${comment}`
@@ -196,7 +204,9 @@ async function notifyOwner(
     : `驳回意见：${comment || '未填写'}，请修改后重新提交`
   const link = reqLink(req)
 
-  await tx.notification.create({ data: { userId: target, type, title, body, link } })
+  await tx.notification.create({
+    data: { userId: target, type, title, body, link },
+  })
   await pushNotify(tx, target, title, body, link)
   return [target]
 }
@@ -206,7 +216,7 @@ async function logAccess(
   tx: Tx,
   req: RequirementContext,
   userId: string,
-  action: FileAccessAction,
+  action: FileAccessAction
 ): Promise<boolean> {
   const latest = await tx.file.findFirst({
     where: { requirementId: req.id },
@@ -226,14 +236,19 @@ async function logActivity(
   action: string,
   from: FileStatusFm,
   to: FileStatusFm,
-  note: string,
+  note: string
 ): Promise<void> {
   await tx.activityLog.create({
     data: {
       projectId: req.projectId,
       userId,
       action,
-      detail: { requirementId: req.id, name: req.name, status: [from, to], note },
+      detail: {
+        requirementId: req.id,
+        name: req.name,
+        status: [from, to],
+        note,
+      },
     },
   })
 }
@@ -244,15 +259,15 @@ async function logActivity(
 export async function approveRequirement(
   userId: string,
   requirementId: string,
-  comment: string,
+  comment: string
 ): Promise<ReviewOutcome> {
-  return prisma.$transaction(async (tx) => {
+  return prisma.$transaction(async tx => {
     const req = await getRequirementContext(tx, requirementId)
     if (!REVIEWABLE_STATUSES.includes(req.status)) {
       throw new FileReviewError(
         409,
         `当前状态 ${req.status} 不可审核（仅 SUBMITTED / REVIEWING 可审核）`,
-        'CONFLICT',
+        'CONFLICT'
       )
     }
     await transitionEntity(tx, {
@@ -284,15 +299,15 @@ export async function approveRequirement(
 export async function rejectRequirement(
   userId: string,
   requirementId: string,
-  comment: string,
+  comment: string
 ): Promise<ReviewOutcome> {
-  return prisma.$transaction(async (tx) => {
+  return prisma.$transaction(async tx => {
     const req = await getRequirementContext(tx, requirementId)
     if (!REVIEWABLE_STATUSES.includes(req.status)) {
       throw new FileReviewError(
         409,
         `当前状态 ${req.status} 不可审核（仅 SUBMITTED / REVIEWING 可审核）`,
-        'CONFLICT',
+        'CONFLICT'
       )
     }
     await transitionEntity(tx, {
@@ -324,9 +339,9 @@ export async function rejectRequirement(
 export async function markRequirementNA(
   userId: string,
   requirementId: string,
-  reason: string,
+  reason: string
 ): Promise<ReviewOutcome> {
-  return prisma.$transaction(async (tx) => {
+  return prisma.$transaction(async tx => {
     const req = await getRequirementContext(tx, requirementId)
     if (req.status === 'NA') {
       throw new FileReviewError(409, '该条目已标记为不适用', 'CONFLICT')
@@ -362,9 +377,9 @@ export async function markRequirementNA(
 export async function obsoleteRequirement(
   userId: string,
   requirementId: string,
-  reason: string,
+  reason: string
 ): Promise<ReviewOutcome> {
-  return prisma.$transaction(async (tx) => {
+  return prisma.$transaction(async tx => {
     const req = await getRequirementContext(tx, requirementId)
     if (req.status === 'OBSOLETED') {
       throw new FileReviewError(409, '该条目已作废', 'CONFLICT')
@@ -408,13 +423,13 @@ export async function obsoleteRequirement(
  * 适合 cron / 手动脚本周期性调用。
  */
 export async function remindDueRequirements(
-  options: RemindOptions = {},
+  options: RemindOptions = {}
 ): Promise<RemindResult> {
   const daysBefore = options.daysBefore ?? 3
   const now = options.now ?? new Date()
   const horizon = new Date(now.getTime() + daysBefore * 24 * 60 * 60 * 1000)
 
-  return prisma.$transaction(async (tx) => {
+  return prisma.$transaction(async tx => {
     const reqs = await tx.fileRequirement.findMany({
       where: {
         status: { in: ['WAITING', 'SUBMITTED', 'REVIEWING'] },
@@ -446,7 +461,12 @@ export async function remindDueRequirements(
 
       // 幂等：责任人名下已有未完成的同名 FILE_REQ 待办则跳过
       const existing = await tx.todoItem.findFirst({
-        where: { sourceType: 'FILE_REQ', sourceId: r.id, userId: ownerId, doneAt: null },
+        where: {
+          sourceType: 'FILE_REQ',
+          sourceId: r.id,
+          userId: ownerId,
+          doneAt: null,
+        },
         select: { id: true },
       })
       if (existing) {
@@ -494,7 +514,10 @@ export async function remindDueRequirements(
 }
 
 /** 项目负责人 userId（无则 null） */
-async function resolveProjectOwner(tx: Tx, projectId: string): Promise<string | null> {
+async function resolveProjectOwner(
+  tx: Tx,
+  projectId: string
+): Promise<string | null> {
   const owner = await tx.projectMember.findFirst({
     where: { projectId, role: 'OWNER' },
     select: { userId: true },

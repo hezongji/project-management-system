@@ -1,4 +1,4 @@
-"use client";
+'use client'
 
 /**
  * 任务详情抽屉 —— 《开发文档-项目管理系统重构》§8.2③
@@ -22,82 +22,75 @@ import {
   useMemo,
   useState,
   type MouseEvent,
-} from "react";
-import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { api } from "@/services/api-instance";
-import { useToast } from "@/components/ui/use-toast";
-import { useAuthStore } from "@/store/auth";
-import {
-  X,
-  Save,
-  GitPullRequestArrow,
-  Pencil,
-  Ban,
-  Trash2,
-} from "lucide-react";
-import { RevisionTimeline } from "./revision-timeline";
-import { AnnotationList } from "./annotation-list";
-import { CommentSection } from "./comment-section";
-import { globalConfirm } from "@/lib/global-confirm";
+} from 'react'
+import * as DialogPrimitive from '@radix-ui/react-dialog'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { api } from '@/services/api-instance'
+import { useToast } from '@/components/ui/use-toast'
+import { useAuthStore } from '@/store/auth'
+import { X, Save, GitPullRequestArrow, Pencil, Ban, Trash2 } from 'lucide-react'
+import { RevisionTimeline } from './revision-timeline'
+import { AnnotationList } from './annotation-list'
+import { CommentSection } from './comment-section'
+import { globalConfirm } from '@/lib/global-confirm'
 import {
   type TaskDetail,
   TASK_STATUS_LABEL,
   TASK_PRIORITY_LABEL,
   type TaskStatus,
   type TaskPriority,
-} from "./types";
+} from './types'
 
 export interface TaskDrawerProps {
-  taskId: string | null;
-  open: boolean;
-  onClose: () => void;
+  taskId: string | null
+  open: boolean
+  onClose: () => void
   /** 弹窗内容被点击（用于"单击停留"pin） */
-  onInteract?: () => void;
+  onInteract?: () => void
   /** 鼠标进入/离开弹窗本体（用于 hover 预览联动收起） */
-  onHoverChange?: (enter: boolean) => void;
+  onHoverChange?: (enter: boolean) => void
   /** 预览态（hover 弹出未 pin）：非模态无遮罩，不拦截页面交互 */
-  preview?: boolean;
+  preview?: boolean
 }
 
 /** 六字段草稿（编辑态） */
 interface Draft {
-  title: string;
-  description: string;
-  status: TaskStatus;
-  priority: TaskPriority;
-  assigneeId: string;
-  dueDate: string;
+  title: string
+  description: string
+  status: TaskStatus
+  priority: TaskPriority
+  assigneeId: string
+  dueDate: string
 }
 
 function draftOf(task: TaskDetail): Draft {
   return {
     title: task.title,
-    description: task.description ?? "",
+    description: task.description ?? '',
     status: task.status,
     priority: task.priority,
-    assigneeId: task.assigneeId ?? "",
-    dueDate: task.dueDate ? task.dueDate.slice(0, 10) : "",
-  };
+    assigneeId: task.assigneeId ?? '',
+    dueDate: task.dueDate ? task.dueDate.slice(0, 10) : '',
+  }
 }
 
 /** 草稿 vs 当前任务 → patch（仅含变化字段） */
 function draftToPatch(task: TaskDetail, d: Draft) {
-  const patch: Record<string, unknown> = {};
-  if (d.title !== task.title) patch.title = d.title;
-  if (d.description !== (task.description ?? ""))
-    patch.description = d.description || null;
-  if (d.status !== task.status) patch.status = d.status;
-  if (d.priority !== task.priority) patch.priority = d.priority;
-  if (d.assigneeId !== (task.assigneeId ?? ""))
-    patch.assigneeId = d.assigneeId || null;
-  if (d.dueDate !== (task.dueDate ? task.dueDate.slice(0, 10) : "")) {
-    patch.dueDate = d.dueDate ? new Date(d.dueDate).toISOString() : null;
+  const patch: Record<string, unknown> = {}
+  if (d.title !== task.title) patch.title = d.title
+  if (d.description !== (task.description ?? ''))
+    patch.description = d.description || null
+  if (d.status !== task.status) patch.status = d.status
+  if (d.priority !== task.priority) patch.priority = d.priority
+  if (d.assigneeId !== (task.assigneeId ?? ''))
+    patch.assigneeId = d.assigneeId || null
+  if (d.dueDate !== (task.dueDate ? task.dueDate.slice(0, 10) : '')) {
+    patch.dueDate = d.dueDate ? new Date(d.dueDate).toISOString() : null
   }
-  return patch;
+  return patch
 }
 
 export function TaskDrawer({
@@ -108,43 +101,43 @@ export function TaskDrawer({
   onHoverChange,
   preview,
 }: TaskDrawerProps) {
-  const { toast } = useToast();
-  const queryClient = useQueryClient();
-  const user = useAuthStore((s) => s.user);
-  const currentUserId = user?.id ?? "";
+  const { toast } = useToast()
+  const queryClient = useQueryClient()
+  const user = useAuthStore(s => s.user)
+  const currentUserId = user?.id ?? ''
 
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState<Draft | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [revisionOpen, setRevisionOpen] = useState(false);
-  const [changeSummary, setChangeSummary] = useState("");
-  const [revisionBusy, setRevisionBusy] = useState(false);
-  const [actionBusy, setActionBusy] = useState(false);
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState<Draft | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [revisionOpen, setRevisionOpen] = useState(false)
+  const [changeSummary, setChangeSummary] = useState('')
+  const [revisionBusy, setRevisionBusy] = useState(false)
+  const [actionBusy, setActionBusy] = useState(false)
 
   const {
     data: task,
     isLoading,
     refetch,
   } = useQuery<TaskDetail>({
-    queryKey: ["task", taskId],
+    queryKey: ['task', taskId],
     queryFn: async () => {
-      const res = await api.get(`/tasks/${taskId}`);
-      return res.data.data as TaskDetail;
+      const res = await api.get(`/tasks/${taskId}`)
+      return res.data.data as TaskDetail
     },
     enabled: open && !!taskId,
-  });
+  })
 
   // 打开/切换任务时重置编辑态
   useEffect(() => {
-    setEditing(false);
-    setDraft(null);
-    setRevisionOpen(false);
-    setChangeSummary("");
-  }, [taskId, open]);
+    setEditing(false)
+    setDraft(null)
+    setRevisionOpen(false)
+    setChangeSummary('')
+  }, [taskId, open])
 
   useEffect(() => {
-    if (task && editing && draft === null) setDraft(draftOf(task));
-  }, [task, editing, draft]);
+    if (task && editing && draft === null) setDraft(draftOf(task))
+  }, [task, editing, draft])
 
   const invalidateLists = useCallback(() => {
     // WP2（20260921 数据同步根治）：任务写操作后必须同时刷新两条缓存链路——
@@ -152,143 +145,142 @@ export function TaskDrawer({
     // ['phase-detail'] 阶段详情、['dashboard-stats'] 首页统计；
     // 本 helper 同时经 onMutated 传给修订/标注/评论子组件，覆盖其写操作。
     void Promise.all([
-      queryClient.invalidateQueries({ queryKey: ["tasks"] }),
-      queryClient.invalidateQueries({ queryKey: ["task"] }),
-      queryClient.invalidateQueries({ queryKey: ["task", taskId] }),
-      queryClient.invalidateQueries({ queryKey: ["project"] }),
-      queryClient.invalidateQueries({ queryKey: ["phase-detail"] }),
-      queryClient.invalidateQueries({ queryKey: ["dashboard-stats"] }),
-    ]);
-  }, [queryClient, taskId]);
+      queryClient.invalidateQueries({ queryKey: ['tasks'] }),
+      queryClient.invalidateQueries({ queryKey: ['task'] }),
+      queryClient.invalidateQueries({ queryKey: ['task', taskId] }),
+      queryClient.invalidateQueries({ queryKey: ['project'] }),
+      queryClient.invalidateQueries({ queryKey: ['phase-detail'] }),
+      queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] }),
+    ])
+  }, [queryClient, taskId])
 
   const patch = useMemo(
     () => (task && draft ? draftToPatch(task, draft) : {}),
-    [task, draft],
-  );
-  const patchCount = Object.keys(patch).length;
+    [task, draft]
+  )
+  const patchCount = Object.keys(patch).length
 
   const startEdit = () => {
-    setDraft(task ? draftOf(task) : null);
-    setEditing(true);
-  };
+    setDraft(task ? draftOf(task) : null)
+    setEditing(true)
+  }
 
   const savePatch = async () => {
-    if (!task || patchCount === 0) return;
-    setSaving(true);
+    if (!task || patchCount === 0) return
+    setSaving(true)
     try {
-      const res = await api.patch(`/tasks/${task.id}`, patch);
-      toast({ title: "已保存", description: res.data?.message });
-      setEditing(false);
-      setDraft(null);
-      invalidateLists();
+      const res = await api.patch(`/tasks/${task.id}`, patch)
+      toast({ title: '已保存', description: res.data?.message })
+      setEditing(false)
+      setDraft(null)
+      invalidateLists()
     } catch (e: unknown) {
       const msg =
         (e as { response?: { data?: { message?: string } } })?.response?.data
-          ?.message || (e as Error).message;
-      toast({ title: "保存失败", description: msg, variant: "destructive" });
+          ?.message || (e as Error).message
+      toast({ title: '保存失败', description: msg, variant: 'destructive' })
     } finally {
-      setSaving(false);
+      setSaving(false)
     }
-  };
+  }
 
   const submitRevision = async () => {
     if (!task || patchCount === 0) {
-      toast({ title: "请先修改要修订的字段", variant: "destructive" });
-      return;
+      toast({ title: '请先修改要修订的字段', variant: 'destructive' })
+      return
     }
-    const summary = changeSummary.trim();
+    const summary = changeSummary.trim()
     if (summary.length <= 10) {
       toast({
-        title: "修订说明太短",
+        title: '修订说明太短',
         description: `changeSummary 必须超过 10 个字（当前 ${summary.length} 字）：重大变更必须留下可追溯的说明`,
-        variant: "destructive",
-      });
-      return;
+        variant: 'destructive',
+      })
+      return
     }
-    setRevisionBusy(true);
+    setRevisionBusy(true)
     try {
       const res = await api.post(`/tasks/${task.id}/revisions`, {
         changeSummary: summary,
         patch,
-      });
-      toast({ title: "修订成功", description: res.data?.message });
-      setEditing(false);
-      setDraft(null);
-      setRevisionOpen(false);
-      setChangeSummary("");
-      invalidateLists();
+      })
+      toast({ title: '修订成功', description: res.data?.message })
+      setEditing(false)
+      setDraft(null)
+      setRevisionOpen(false)
+      setChangeSummary('')
+      invalidateLists()
     } catch (e: unknown) {
       const msg =
         (e as { response?: { data?: { message?: string } } })?.response?.data
-          ?.message || (e as Error).message;
-      toast({ title: "修订失败", description: msg, variant: "destructive" });
+          ?.message || (e as Error).message
+      toast({ title: '修订失败', description: msg, variant: 'destructive' })
     } finally {
-      setRevisionBusy(false);
+      setRevisionBusy(false)
     }
-  };
+  }
 
-  const canEdit = task?.permissions?.edit === true && !task.project.isArchived;
+  const canEdit = task?.permissions?.edit === true && !task.project.isArchived
   // 删除工程第 3 棒：标注/评论删除显隐（ADMIN 或任务 edit 权限；服务端终审作者/PM/ADMIN）
-  const canModerate =
-    user?.role === "ADMIN" || task?.permissions?.edit === true;
+  const canModerate = user?.role === 'ADMIN' || task?.permissions?.edit === true
 
   // 取消任务（P2-9：PATCH status=CANCELLED，引擎会把 CANCELLED 剔除出阶段分母）
   const cancelTask = async () => {
-    if (!taskId || !task) return;
+    if (!taskId || !task) return
     if (
       !(await globalConfirm(
-        `确认取消任务「${task.title}」？取消后可重新编辑状态恢复。`,
+        `确认取消任务「${task.title}」？取消后可重新编辑状态恢复。`
       ))
     )
-      return;
-    setActionBusy(true);
+      return
+    setActionBusy(true)
     try {
       await api.patch(`/tasks/${taskId}`, {
-        status: "CANCELLED",
-        reason: `手动取消（${user?.name ?? "用户"}，任务抽屉确认）`,
-      });
-      toast({ description: "任务已取消" });
-      invalidateLists();
-      void refetch();
+        status: 'CANCELLED',
+        reason: `手动取消（${user?.name ?? '用户'}，任务抽屉确认）`,
+      })
+      toast({ description: '任务已取消' })
+      invalidateLists()
+      void refetch()
     } catch (e) {
       toast({
-        variant: "destructive",
-        description: e instanceof Error ? e.message : "取消失败",
-      });
+        variant: 'destructive',
+        description: e instanceof Error ? e.message : '取消失败',
+      })
     } finally {
-      setActionBusy(false);
+      setActionBusy(false)
     }
-  };
+  }
 
   // 删除任务（P2-9：DELETE /api/tasks/:id，后端先置 CANCELLED 重算阶段再物理删除）
   const deleteTask = async () => {
-    if (!taskId || !task) return;
+    if (!taskId || !task) return
     if (
       !(await globalConfirm(
-        `确认永久删除任务「${task.title}」？修订历史/标注/评论将一并删除，不可恢复。`,
+        `确认永久删除任务「${task.title}」？修订历史/标注/评论将一并删除，不可恢复。`
       ))
     )
-      return;
-    setActionBusy(true);
+      return
+    setActionBusy(true)
     try {
-      await api.delete(`/tasks/${taskId}`);
-      toast({ description: "任务已删除" });
-      invalidateLists();
-      queryClient.removeQueries({ queryKey: ["task", taskId] });
-      onClose();
+      await api.delete(`/tasks/${taskId}`)
+      toast({ description: '任务已删除' })
+      invalidateLists()
+      queryClient.removeQueries({ queryKey: ['task', taskId] })
+      onClose()
     } catch (e) {
       toast({
-        variant: "destructive",
-        description: e instanceof Error ? e.message : "删除失败",
-      });
-      setActionBusy(false);
+        variant: 'destructive',
+        description: e instanceof Error ? e.message : '删除失败',
+      })
+      setActionBusy(false)
     }
-  };
+  }
 
   return (
     <DialogPrimitive.Root
       open={open}
-      onOpenChange={(o) => !o && onClose()}
+      onOpenChange={o => !o && onClose()}
       modal={!preview}
     >
       <DialogPrimitive.Portal>
@@ -338,7 +330,7 @@ export function TaskDrawer({
                 </>
               ) : (
                 <DialogPrimitive.Title className="mt-1 truncate text-lg font-semibold leading-7">
-                  {task?.title ?? ""}
+                  {task?.title ?? ''}
                 </DialogPrimitive.Title>
               )}
             </div>
@@ -363,7 +355,7 @@ export function TaskDrawer({
                     </h3>
                     {canEdit && !editing && (
                       <div className="flex items-center gap-1">
-                        {task.status !== "CANCELLED" && (
+                        {task.status !== 'CANCELLED' && (
                           <Button
                             size="sm"
                             variant="ghost"
@@ -400,7 +392,7 @@ export function TaskDrawer({
                           <input
                             className="h-8 w-full rounded-md border border-input bg-background px-3 text-sm"
                             value={draft.title}
-                            onChange={(e) =>
+                            onChange={e =>
                               setDraft({ ...draft, title: e.target.value })
                             }
                           />
@@ -410,7 +402,7 @@ export function TaskDrawer({
                             <select
                               className="h-8 w-full rounded-md border border-input bg-background px-3 text-sm"
                               value={draft.status}
-                              onChange={(e) =>
+                              onChange={e =>
                                 setDraft({
                                   ...draft,
                                   status: e.target.value as TaskStatus,
@@ -422,7 +414,7 @@ export function TaskDrawer({
                                   <option key={v} value={v}>
                                     {l}
                                   </option>
-                                ),
+                                )
                               )}
                             </select>
                           </Field>
@@ -430,7 +422,7 @@ export function TaskDrawer({
                             <select
                               className="h-8 w-full rounded-md border border-input bg-background px-3 text-sm"
                               value={draft.priority}
-                              onChange={(e) =>
+                              onChange={e =>
                                 setDraft({
                                   ...draft,
                                   priority: e.target.value as TaskPriority,
@@ -442,7 +434,7 @@ export function TaskDrawer({
                                   <option key={v} value={v}>
                                     {l}
                                   </option>
-                                ),
+                                )
                               )}
                             </select>
                           </Field>
@@ -450,7 +442,7 @@ export function TaskDrawer({
                             <select
                               className="h-8 w-full rounded-md border border-input bg-background px-3 text-sm"
                               value={draft.assigneeId}
-                              onChange={(e) =>
+                              onChange={e =>
                                 setDraft({
                                   ...draft,
                                   assigneeId: e.target.value,
@@ -458,7 +450,7 @@ export function TaskDrawer({
                               }
                             >
                               <option value="">未指派</option>
-                              {(task.mentionCandidates ?? []).map((u) => (
+                              {(task.mentionCandidates ?? []).map(u => (
                                 <option key={u.id} value={u.id}>
                                   {u.name}
                                 </option>
@@ -470,7 +462,7 @@ export function TaskDrawer({
                               type="date"
                               className="h-8 w-full rounded-md border border-input bg-background px-3 text-sm"
                               value={draft.dueDate}
-                              onChange={(e) =>
+                              onChange={e =>
                                 setDraft({ ...draft, dueDate: e.target.value })
                               }
                             />
@@ -481,7 +473,7 @@ export function TaskDrawer({
                             rows={3}
                             className="w-full resize-none rounded border bg-background px-2 py-1.5 text-sm"
                             value={draft.description}
-                            onChange={(e) =>
+                            onChange={e =>
                               setDraft({
                                 ...draft,
                                 description: e.target.value,
@@ -495,8 +487,8 @@ export function TaskDrawer({
                             size="sm"
                             variant="outline"
                             onClick={() => {
-                              setEditing(false);
-                              setDraft(null);
+                              setEditing(false)
+                              setDraft(null)
                             }}
                           >
                             取消
@@ -508,14 +500,14 @@ export function TaskDrawer({
                           >
                             <Save className="mr-1 h-3 w-3" />
                             {saving
-                              ? "保存中…"
-                              : `直接保存${patchCount > 0 ? `（${patchCount} 处变更）` : ""}`}
+                              ? '保存中…'
+                              : `直接保存${patchCount > 0 ? `（${patchCount} 处变更）` : ''}`}
                           </Button>
                           <Button
                             size="sm"
                             variant="secondary"
                             disabled={patchCount === 0}
-                            onClick={() => setRevisionOpen((v) => !v)}
+                            onClick={() => setRevisionOpen(v => !v)}
                           >
                             <GitPullRequestArrow className="mr-1 h-3 w-3" />
                             发起修订…
@@ -525,12 +517,12 @@ export function TaskDrawer({
                         {revisionOpen && (
                           <div className="space-y-2 rounded-md border border-dashed bg-muted/30 p-3">
                             <p className="text-xs text-muted-foreground">
-                              本次将把 {patchCount}{" "}
+                              本次将把 {patchCount}{' '}
                               处变更登记为一次修订（服务端快照当前值，版本 v
                               {task.revision} → v{task.revision + 1}）：
                             </p>
                             <ul className="list-inside list-disc text-xs text-muted-foreground">
-                              {Object.keys(patch).map((f) => (
+                              {Object.keys(patch).map(f => (
                                 <li key={f}>{f}</li>
                               ))}
                             </ul>
@@ -539,10 +531,10 @@ export function TaskDrawer({
                               placeholder="修订说明（changeSummary，必须超过 10 个字）"
                               className="w-full resize-none rounded border bg-background px-2 py-1.5 text-sm"
                               value={changeSummary}
-                              onChange={(e) => setChangeSummary(e.target.value)}
+                              onChange={e => setChangeSummary(e.target.value)}
                             />
                             <p
-                              className={`text-xs ${changeSummary.trim().length > 10 ? "text-green-600" : "text-muted-foreground"}`}
+                              className={`text-xs ${changeSummary.trim().length > 10 ? 'text-green-600' : 'text-muted-foreground'}`}
                             >
                               {changeSummary.trim().length} / 需 &gt;10 字
                             </p>
@@ -559,7 +551,7 @@ export function TaskDrawer({
                                 disabled={revisionBusy || patchCount === 0}
                                 onClick={submitRevision}
                               >
-                                {revisionBusy ? "提交中…" : "确认修订"}
+                                {revisionBusy ? '提交中…' : '确认修订'}
                               </Button>
                             </div>
                           </div>
@@ -578,32 +570,32 @@ export function TaskDrawer({
                       />
                       <Info
                         label="负责人"
-                        value={task.assignee?.name ?? "未指派"}
+                        value={task.assignee?.name ?? '未指派'}
                       />
                       <Info
                         label="截止日期"
                         value={
                           task.dueDate
-                            ? new Date(task.dueDate).toLocaleDateString("zh-CN")
-                            : "—"
+                            ? new Date(task.dueDate).toLocaleDateString('zh-CN')
+                            : '—'
                         }
                       />
-                      <Info label="创建人" value={task.creator?.name ?? "—"} />
+                      <Info label="创建人" value={task.creator?.name ?? '—'} />
                       <Info
                         label="完成时间"
                         value={
                           task.completedAt
                             ? new Date(task.completedAt).toLocaleString(
-                                "zh-CN",
-                                { hour12: false },
+                                'zh-CN',
+                                { hour12: false }
                               )
-                            : "—"
+                            : '—'
                         }
                       />
                       <div className="col-span-2">
                         <p className="text-xs text-muted-foreground">描述</p>
-                        <p className="mt-0.5 whitespace-pre-wrap rounded-md border bg-muted/30 px-3 py-2 min-h-10">
-                          {task.description || "（无描述）"}
+                        <p className="mt-0.5 min-h-10 whitespace-pre-wrap rounded-md border bg-muted/30 px-3 py-2">
+                          {task.description || '（无描述）'}
                         </p>
                       </div>
                     </div>
@@ -668,7 +660,7 @@ export function TaskDrawer({
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
-  );
+  )
 }
 
 // ───────────────────────────── 小件 ─────────────────────────────
@@ -679,15 +671,15 @@ function Info({ label, value }: { label: string; value: string }) {
       <p className="text-xs text-muted-foreground">{label}</p>
       <p className="mt-0.5 truncate">{value}</p>
     </div>
-  );
+  )
 }
 
 function Field({
   label,
   children,
 }: {
-  label: string;
-  children: React.ReactNode;
+  label: string
+  children: React.ReactNode
 }) {
   return (
     <div>
@@ -696,5 +688,5 @@ function Field({
       </label>
       {children}
     </div>
-  );
+  )
 }

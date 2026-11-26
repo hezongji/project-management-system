@@ -111,7 +111,8 @@ function parseDeliverables(value: Prisma.JsonValue): DeliverableDef[] {
   if (!Array.isArray(value)) return []
   const out: DeliverableDef[] = []
   for (const item of value) {
-    if (typeof item !== 'object' || item === null || Array.isArray(item)) continue
+    if (typeof item !== 'object' || item === null || Array.isArray(item))
+      continue
     const name = 'name' in item ? item.name : undefined
     if (typeof name !== 'string' || name.trim() === '') continue
     const required = 'required' in item ? item.required : undefined
@@ -121,7 +122,9 @@ function parseDeliverables(value: Prisma.JsonValue): DeliverableDef[] {
       name,
       ...(typeof required === 'boolean' ? { required } : {}),
       ...(typeof purpose === 'string' ? { purpose } : {}),
-      ...(scope === 'PUBLIC' || scope === 'RESTRICTED' || scope === 'PRIVATE' ? { scope } : {}),
+      ...(scope === 'PUBLIC' || scope === 'RESTRICTED' || scope === 'PRIVATE'
+        ? { scope }
+        : {}),
     })
   }
   return out
@@ -176,7 +179,9 @@ type Tx = Prisma.TransactionClient
 function toDate(field: string, value: string): Date | null {
   const d = new Date(value)
   if (Number.isNaN(d.getTime())) {
-    console.warn(`[phase-engine] ${field} 日期格式非法，已按未填写处理：${value}`)
+    console.warn(
+      `[phase-engine] ${field} 日期格式非法，已按未填写处理：${value}`
+    )
     return null
   }
   return d
@@ -195,10 +200,10 @@ function checklistAllChecked(checklist: unknown): boolean {
   }
   if (!Array.isArray(arr) || arr.length === 0) return true
   return arr.every(
-    (item) =>
+    item =>
       typeof item === 'object' &&
       item !== null &&
-      (item as { checked?: unknown }).checked === true,
+      (item as { checked?: unknown }).checked === true
   )
 }
 
@@ -218,7 +223,7 @@ export function phaseCodeOf(order: number): string {
  */
 export async function nextProjectCode(
   tx: Tx,
-  signedAt?: Date | null,
+  signedAt?: Date | null
 ): Promise<string> {
   const year = (signedAt ?? new Date()).getFullYear()
   const yy = String(year).slice(-2)
@@ -251,7 +256,7 @@ export async function nextProjectCode(
  */
 export async function matchOwnerForJobTitle(
   tx: Tx,
-  jobTitle: string,
+  jobTitle: string
 ): Promise<{ id: string; name: string; jobTitle: string | null } | null> {
   const user = await tx.user.findFirst({
     where: { jobTitle, isActive: true },
@@ -269,14 +274,14 @@ export async function matchOwnerForJobTitle(
  */
 export async function instantiateProject(
   userId: string,
-  body: CreateProjectInput,
+  body: CreateProjectInput
 ): Promise<InstantiateResult> {
   if (!body?.name || typeof body.name !== 'string' || !body.name.trim()) {
     throw new EngineError(400, '项目名称不能为空')
   }
 
   return prisma.$transaction(
-    async (tx) => {
+    async tx => {
       // ── 前置处理（20260920 容错化：客户/编号/覆盖/成员问题只告警不拦截，保证创建不被打断）──
       let customerId: string | null = body.customerId ?? null
       if (customerId) {
@@ -300,10 +305,16 @@ export async function instantiateProject(
             include: { stages: { orderBy: { order: 'asc' } } },
           })
       if (!template) {
-        throw new EngineError(400, '流程模板不存在（未指定 templateId 时需存在默认模板）')
+        throw new EngineError(
+          400,
+          '流程模板不存在（未指定 templateId 时需存在默认模板）'
+        )
       }
       if (template.stages.length === 0) {
-        throw new EngineError(400, `流程模板「${template.name}」没有任何阶段，无法实例化`)
+        throw new EngineError(
+          400,
+          `流程模板「${template.name}」没有任何阶段，无法实例化`
+        )
       }
 
       // 编号：显式传入则校验唯一（20260920 放开格式限制——编号由操作人自定，仅查重）；
@@ -312,7 +323,8 @@ export async function instantiateProject(
       let code = body.code?.trim() || ''
       if (code) {
         const dup = await tx.project.findUnique({ where: { code } })
-        if (dup) throw new EngineError(409, `项目编号 ${code} 已存在`, 'CONFLICT')
+        if (dup)
+          throw new EngineError(409, `项目编号 ${code} 已存在`, 'CONFLICT')
       } else {
         code = await nextProjectCode(tx, signedAt)
       }
@@ -321,7 +333,9 @@ export async function instantiateProject(
       const overrideByOrder = new Map<number, StageOverride>()
       for (const ov of body.stageOverrides ?? []) {
         if (!Number.isInteger(ov.order) || ov.order < 1) {
-          console.warn(`[phase-engine] stageOverrides.order 非法，已跳过：${ov.order}`)
+          console.warn(
+            `[phase-engine] stageOverrides.order 非法，已跳过：${ov.order}`
+          )
           continue
         }
         overrideByOrder.set(ov.order, ov)
@@ -334,7 +348,9 @@ export async function instantiateProject(
             select: { id: true, isActive: true },
           })
           if (!u || !u.isActive) {
-            console.warn(`[phase-engine] 阶段 ${phaseCodeOf(ov.order)} 覆盖负责人不存在/离职，已忽略：${ov.ownerId}`)
+            console.warn(
+              `[phase-engine] 阶段 ${phaseCodeOf(ov.order)} 覆盖负责人不存在/离职，已忽略：${ov.ownerId}`
+            )
             delete ov.ownerId
           }
         }
@@ -349,13 +365,19 @@ export async function instantiateProject(
           contractNo: body.contractNo ?? null,
           location: body.location ?? null,
           amount:
-            body.amount === undefined || body.amount === null || body.amount === ''
+            body.amount === undefined ||
+            body.amount === null ||
+            body.amount === ''
               ? null
               : new Prisma.Decimal(body.amount as string | number),
           customerId,
           signedAt,
-          plannedStart: body.plannedStart ? toDate('plannedStart', body.plannedStart) : null,
-          plannedEnd: body.plannedEnd ? toDate('plannedEnd', body.plannedEnd) : null,
+          plannedStart: body.plannedStart
+            ? toDate('plannedStart', body.plannedStart)
+            : null,
+          plannedEnd: body.plannedEnd
+            ? toDate('plannedEnd', body.plannedEnd)
+            : null,
           priority: body.priority ?? 'MEDIUM',
           templateId: template.id,
           createdBy: userId,
@@ -364,7 +386,10 @@ export async function instantiateProject(
 
       // ── 动作②：按 TemplateStage 生成 Phase（岗位匹配 + override）──
       const pendingAssignment: InstantiateResult['pendingAssignment'] = []
-      const autoMembers = new Map<string, { userId: string; title: string | null }>() // 阶段负责人自动入成员（去重）
+      const autoMembers = new Map<
+        string,
+        { userId: string; title: string | null }
+      >() // 阶段负责人自动入成员（去重）
 
       for (const stage of template.stages) {
         const override = overrideByOrder.get(stage.order)
@@ -407,7 +432,12 @@ export async function instantiateProject(
         if (Array.isArray(stage.checklist)) {
           for (const item of stage.checklist) {
             if (typeof item === 'string') {
-              checklistItems.push({ text: item, checked: false, checkedBy: null, checkedAt: null })
+              checklistItems.push({
+                text: item,
+                checked: false,
+                checkedBy: null,
+                checkedAt: null,
+              })
             }
           }
         }
@@ -480,7 +510,12 @@ export async function instantiateProject(
       const memberSeen = new Set<string>()
       // 创建者恒 OWNER（body.members 中出现创建者时忽略其角色设置）
       await tx.projectMember.create({
-        data: { projectId: project.id, userId, role: 'OWNER', title: '项目负责人' },
+        data: {
+          projectId: project.id,
+          userId,
+          role: 'OWNER',
+          title: '项目负责人',
+        },
       })
       memberSeen.add(userId)
 
@@ -511,7 +546,8 @@ export async function instantiateProject(
       // ownerId = 该成员；催办/看板按 ownerId 分组
       const personalDeliverables: Array<{ userId: string; name: string }> = []
       for (const m of body.members ?? []) {
-        if (!Array.isArray(m.deliverables) || m.deliverables.length === 0) continue
+        if (!Array.isArray(m.deliverables) || m.deliverables.length === 0)
+          continue
         for (const d of m.deliverables) {
           const name = d.trim()
           if (name) personalDeliverables.push({ userId: m.userId, name })
@@ -603,7 +639,7 @@ export async function instantiateProject(
           name: conversation.name,
           projectId: project.id,
           createdBy: userId,
-          members: allMembers.map((m) => ({ userId: m.userId })),
+          members: allMembers.map(m => ({ userId: m.userId })),
         },
       })
       // ② message:new：欢迎消息广播（im-server 拉最新一条广播到会话房间）
@@ -622,7 +658,7 @@ export async function instantiateProject(
         pendingAssignment,
       }
     },
-    { timeout: 30_000 },
+    { timeout: 30_000 }
   )
 }
 
@@ -641,15 +677,22 @@ export async function instantiateProject(
  */
 export async function onTaskChanged(
   taskId: string,
-  opts: { actorId?: string } = {},
+  opts: { actorId?: string } = {}
 ): Promise<TaskLinkageResult> {
   return prisma.$transaction(
-    async (tx) => {
+    async tx => {
       const task = await tx.task.findUnique({
         where: { id: taskId },
-        select: { id: true, phaseId: true, projectId: true, status: true, startedAt: true },
+        select: {
+          id: true,
+          phaseId: true,
+          projectId: true,
+          status: true,
+          startedAt: true,
+        },
       })
-      if (!task) throw new EngineError(404, `任务不存在：${taskId}`, 'NOT_FOUND')
+      if (!task)
+        throw new EngineError(404, `任务不存在：${taskId}`, 'NOT_FOUND')
       if (!task.phaseId) {
         // 历史任务未挂阶段：仅回写项目进度（Phase 均值不变）
         const progress = await computeProjectProgressTx(tx, task.projectId)
@@ -657,21 +700,22 @@ export async function onTaskChanged(
       }
 
       const phase = await tx.phase.findUnique({ where: { id: task.phaseId } })
-      if (!phase) throw new EngineError(404, `阶段不存在：${task.phaseId}`, 'NOT_FOUND')
+      if (!phase)
+        throw new EngineError(404, `阶段不存在：${task.phaseId}`, 'NOT_FOUND')
 
       const tasks = await tx.task.findMany({
         where: { phaseId: phase.id },
         select: { status: true, startedAt: true },
       })
       // CANCELLED 任务剔除出分母（取消的任务不算待完成）
-      const effective = tasks.filter((t) => t.status !== 'CANCELLED')
-      const doneCount = effective.filter((t) => t.status === 'DONE').length
+      const effective = tasks.filter(t => t.status !== 'CANCELLED')
+      const doneCount = effective.filter(t => t.status === 'DONE').length
       const startedCount = effective.filter(
-        (t) =>
+        t =>
           t.status === 'IN_PROGRESS' ||
           t.status === 'REVIEW' ||
           t.status === 'DONE' ||
-          t.startedAt !== null,
+          t.startedAt !== null
       ).length
 
       const prevStatus = phase.status
@@ -684,9 +728,10 @@ export async function onTaskChanged(
       // DONE/SKIPPED 阶段的进度由操作人员确认（PATCH 置 100/保持），
       // 任务后续变动不得回算覆盖，保证状态与进度展示同步
       if (phase.status !== 'DONE' && phase.status !== 'SKIPPED') {
-        const progress = effective.length > 0
-          ? Math.round((doneCount / effective.length) * 100)
-          : phase.progress
+        const progress =
+          effective.length > 0
+            ? Math.round((doneCount / effective.length) * 100)
+            : phase.progress
         if (progress !== phase.progress) data.progress = progress
       }
 
@@ -700,8 +745,7 @@ export async function onTaskChanged(
       }
 
       // 规则 2：全部任务 DONE + checklist 全勾 → DONE + actualEnd
-      const allDone =
-        effective.length > 0 && doneCount === effective.length
+      const allDone = effective.length > 0 && doneCount === effective.length
       if (
         allDone &&
         checklistAllChecked(phase.checklist) &&
@@ -731,7 +775,8 @@ export async function onTaskChanged(
               : `阶段子任务开始（联动规则 1，触发任务 ${taskId}）`,
           meta: { rule: linkageTo === 'DONE' ? 2 : 1, triggerTaskId: taskId },
         })
-        if (t.changed) updated = { ...updated, status: linkageTo } as typeof phase
+        if (t.changed)
+          updated = { ...updated, status: linkageTo } as typeof phase
       }
       const phaseStatusChanged = updated.status !== prevStatus
 
@@ -739,12 +784,19 @@ export async function onTaskChanged(
       let todosCreated = 0
       const notifiedUserIds: string[] = []
       if (toDone) {
-        const reminded = await remindWaitingRequirements(tx, phase.projectId, phase.code)
+        const reminded = await remindWaitingRequirements(
+          tx,
+          phase.projectId,
+          phase.code
+        )
         todosCreated = reminded.todosCreated
         notifiedUserIds.push(...reminded.notifiedUserIds)
       }
 
-      const projectProgress = await computeProjectProgressTx(tx, phase.projectId)
+      const projectProgress = await computeProjectProgressTx(
+        tx,
+        phase.projectId
+      )
       return {
         affected: true,
         phase: {
@@ -761,7 +813,7 @@ export async function onTaskChanged(
         projectProgress,
       }
     },
-    { timeout: 30_000 },
+    { timeout: 30_000 }
   )
 
   function emptyResult(projectProgress: number): TaskLinkageResult {
@@ -793,7 +845,7 @@ export async function onTaskChanged(
 export async function remindWaitingRequirements(
   tx: Tx,
   projectId: string,
-  phaseCode: string,
+  phaseCode: string
 ): Promise<{ todosCreated: number; notifiedUserIds: string[] }> {
   const phase = await tx.phase.findUnique({
     where: { projectId_code: { projectId, code: phaseCode } },
@@ -811,7 +863,7 @@ export async function remindWaitingRequirements(
   })
   // ownerId 为空的条目挂到项目负责人（工程决策，见文件头）
   let projectOwnerId: string | null = null
-  if (reqs.some((r) => !r.ownerId)) {
+  if (reqs.some(r => !r.ownerId)) {
     const owner = await tx.projectMember.findFirst({
       where: { projectId, role: 'OWNER' },
       select: { userId: true },
@@ -849,7 +901,7 @@ export async function remindWaitingRequirements(
  * 供 PATCH /phases/:id 路由（P1-2）与前端提示复用。
  */
 export async function canMarkPhaseDone(
-  phaseId: string,
+  phaseId: string
 ): Promise<{ ok: boolean; reason?: string }> {
   const phase = await prisma.phase.findUnique({ where: { id: phaseId } })
   if (!phase) return { ok: false, reason: '阶段不存在' }
@@ -859,11 +911,14 @@ export async function canMarkPhaseDone(
     where: { phaseId },
     select: { status: true },
   })
-  const effective = tasks.filter((t) => t.status !== 'CANCELLED')
+  const effective = tasks.filter(t => t.status !== 'CANCELLED')
   if (effective.length === 0) return { ok: false, reason: '阶段下没有有效任务' }
-  const undone = effective.filter((t) => t.status !== 'DONE').length
+  const undone = effective.filter(t => t.status !== 'DONE').length
   if (undone > 0) {
-    return { ok: false, reason: `尚有 ${undone} 个任务未完成（${effective.length - undone}/${effective.length}）` }
+    return {
+      ok: false,
+      reason: `尚有 ${undone} 个任务未完成（${effective.length - undone}/${effective.length}）`,
+    }
   }
   if (!checklistAllChecked(phase.checklist)) {
     return { ok: false, reason: '验收检查项未全部勾选' }
@@ -878,11 +933,16 @@ export async function canMarkPhaseDone(
  * SKIPPED 阶段不计入分母（可跳过阶段不应封顶项目进度上限）。
  * Project 无 progress 持久字段（§5 schema），由本函数动态计算，供 tree/详情 API 使用。
  */
-export async function computeProjectProgress(projectId: string): Promise<number> {
+export async function computeProjectProgress(
+  projectId: string
+): Promise<number> {
   return computeProjectProgressTx(prisma, projectId)
 }
 
-async function computeProjectProgressTx(tx: Tx, projectId: string): Promise<number> {
+async function computeProjectProgressTx(
+  tx: Tx,
+  projectId: string
+): Promise<number> {
   const phases = await tx.phase.findMany({
     where: { projectId, status: { not: 'SKIPPED' } },
     select: { progress: true },
@@ -902,7 +962,7 @@ export async function urgeRequirements(
   tx: Tx,
   projectId: string,
   requirementIds: string[],
-  urgedById: string,
+  urgedById: string
 ): Promise<{ notifiedUserIds: string[] }> {
   const project = await tx.project.findUnique({
     where: { id: projectId },
@@ -914,7 +974,7 @@ export async function urgeRequirements(
   })
   // ownerId 为空 → 挂项目负责人
   let projectOwnerId: string | null = null
-  if (reqs.some((r) => !r.ownerId)) {
+  if (reqs.some(r => !r.ownerId)) {
     const owner = await tx.projectMember.findFirst({
       where: { projectId, role: 'OWNER' },
       select: { userId: true },
@@ -927,7 +987,9 @@ export async function urgeRequirements(
     const target = req.ownerId ?? projectOwnerId
     if (!target || seen.has(target)) continue
     seen.add(target)
-    const phaseLabel = req.phaseCode ? `（阶段 ${req.phaseCode}）` : '（个人交付物）'
+    const phaseLabel = req.phaseCode
+      ? `（阶段 ${req.phaseCode}）`
+      : '（个人交付物）'
     await tx.todoItem.create({
       data: {
         userId: target,

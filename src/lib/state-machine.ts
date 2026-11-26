@@ -30,7 +30,10 @@ export type TransitionableEntity =
 
 // ───────────────────────────── 白名单 ─────────────────────────────
 
-export const TRANSITIONS: Record<TransitionableEntity, Record<string, string[]>> = {
+export const TRANSITIONS: Record<
+  TransitionableEntity,
+  Record<string, string[]>
+> = {
   Project: {
     ACTIVE: ['ON_HOLD', 'COMPLETED', 'CANCELLED'],
     ON_HOLD: ['ACTIVE', 'CANCELLED'],
@@ -57,7 +60,14 @@ export const TRANSITIONS: Record<TransitionableEntity, Record<string, string[]>>
     // NA（不适用）/OBSOLETED（作废）从活跃态可达，均需 reason；
     // SUBMITTED→WAITING 仅用于「提交文件被全部删除」的一致性回退（files/[id] DELETE）
     WAITING: ['SUBMITTED', 'NA', 'OBSOLETED'],
-    SUBMITTED: ['REVIEWING', 'APPROVED', 'REJECTED', 'NA', 'OBSOLETED', 'WAITING'],
+    SUBMITTED: [
+      'REVIEWING',
+      'APPROVED',
+      'REJECTED',
+      'NA',
+      'OBSOLETED',
+      'WAITING',
+    ],
     REVIEWING: ['APPROVED', 'REJECTED'],
     REJECTED: ['SUBMITTED', 'OBSOLETED'], // 驳回修改后重提；或直接作废
     APPROVED: ['OBSOLETED'], // 已批准文件作废（带原因）
@@ -121,7 +131,10 @@ export const TRANSITIONS: Record<TransitionableEntity, Record<string, string[]>>
 }
 
 /** 终态集合（白名单空数组即终态，显式列出便于跳过与校验） */
-export function isTerminal(entityType: TransitionableEntity, status: string): boolean {
+export function isTerminal(
+  entityType: TransitionableEntity,
+  status: string
+): boolean {
   const map = TRANSITIONS[entityType]
   if (!map) return false
   const allowed = map[status]
@@ -129,7 +142,10 @@ export function isTerminal(entityType: TransitionableEntity, status: string): bo
 }
 
 /** 各实体合法迁移列表（未知状态视为无出口，防脏数据扩散） */
-export function allowedTargets(entityType: TransitionableEntity, from: string): string[] {
+export function allowedTargets(
+  entityType: TransitionableEntity,
+  from: string
+): string[] {
   return TRANSITIONS[entityType]?.[from] ?? []
 }
 
@@ -167,7 +183,9 @@ const REASON_REQUIRED: { from?: string; to: string }[] = [
 ]
 
 export function reasonRequired(from: string, to: string): boolean {
-  return REASON_REQUIRED.some((r) => r.to === to && (r.from === undefined || r.from === from))
+  return REASON_REQUIRED.some(
+    r => r.to === to && (r.from === undefined || r.from === from)
+  )
 }
 
 /**
@@ -178,21 +196,29 @@ export function assertTransition(
   entityType: TransitionableEntity,
   from: string,
   to: string,
-  opts: AssertOptions = {},
+  opts: AssertOptions = {}
 ): void {
   const map = TRANSITIONS[entityType]
   if (!map) {
-    throw new TransitionError(500, `实体 ${entityType} 未注册状态机`, 'NO_STATE_MACHINE')
+    throw new TransitionError(
+      500,
+      `实体 ${entityType} 未注册状态机`,
+      'NO_STATE_MACHINE'
+    )
   }
   if (!(from in map)) {
     throw new TransitionError(
       409,
       `${entityType} 现状 ${from} 不在状态机定义中（疑似脏数据），拒绝迁移`,
-      'DIRTY_STATE',
+      'DIRTY_STATE'
     )
   }
   if (!(to in map)) {
-    throw new TransitionError(400, `目标状态 ${to} 不是 ${entityType} 的合法状态`, 'INVALID_TARGET')
+    throw new TransitionError(
+      400,
+      `目标状态 ${to} 不是 ${entityType} 的合法状态`,
+      'INVALID_TARGET'
+    )
   }
 
   const allowed = map[from]
@@ -201,16 +227,24 @@ export function assertTransition(
       throw new TransitionError(
         400,
         `${entityType} ${from}→${to} 必须填写原因（reason）`,
-        'REASON_REQUIRED',
+        'REASON_REQUIRED'
       )
     }
     return
   }
 
   // 白名单外：仅 ADMIN 回退通道（终态 → 任意非终态）
-  if (opts.isAdmin && isTerminal(entityType, from) && !isTerminal(entityType, to)) {
+  if (
+    opts.isAdmin &&
+    isTerminal(entityType, from) &&
+    !isTerminal(entityType, to)
+  ) {
     if (!opts.reason?.trim()) {
-      throw new TransitionError(400, '管理员回退必须填写原因（reason）', 'REASON_REQUIRED')
+      throw new TransitionError(
+        400,
+        '管理员回退必须填写原因（reason）',
+        'REASON_REQUIRED'
+      )
     }
     return
   }
@@ -218,7 +252,9 @@ export function assertTransition(
   throw new TransitionError(
     403,
     `${entityType} 不允许 ${from}→${to}` +
-      (opts.isAdmin ? '（回退仅限终态→非终态）' : `，合法目标：${allowed.join(' / ')}`),
-    'ILLEGAL_TRANSITION',
+      (opts.isAdmin
+        ? '（回退仅限终态→非终态）'
+        : `，合法目标：${allowed.join(' / ')}`),
+    'ILLEGAL_TRANSITION'
   )
 }

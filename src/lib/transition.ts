@@ -23,7 +23,11 @@
  */
 
 import type { Prisma, PrismaClient } from '@prisma/client'
-import { assertTransition, TransitionError, type TransitionableEntity } from './state-machine'
+import {
+  assertTransition,
+  TransitionError,
+  type TransitionableEntity,
+} from './state-machine'
 
 type Db = Prisma.TransactionClient | PrismaClient
 
@@ -80,7 +84,7 @@ interface StatusUpdateDb {
  */
 export async function insertEntityTransition(
   db: Db,
-  data: EntityTransitionRow,
+  data: EntityTransitionRow
 ): Promise<void> {
   // SAFETY: 同上 EntityTransitionDb——结构断言隔离生成类型版本差异，tsc 全绿为权威门禁
   await (db as unknown as EntityTransitionDb).entityTransition.create({ data })
@@ -94,38 +98,59 @@ export async function insertEntityTransition(
  */
 const ENTITY_READERS: {
   [K in TransitionableEntity]: {
-    findUnique: (db: Db, id: string) => Promise<{ status: string; projectId: string | null } | null>
+    findUnique: (
+      db: Db,
+      id: string
+    ) => Promise<{ status: string; projectId: string | null } | null>
   }
 } = {
   Project: {
     findUnique: (db, id) =>
-      db.project.findUnique({ where: { id }, select: { id: true, status: true } }).then((r) =>
-        r ? { status: r.status, projectId: r.id } : null,
-      ),
+      db.project
+        .findUnique({ where: { id }, select: { id: true, status: true } })
+        .then(r => (r ? { status: r.status, projectId: r.id } : null)),
   },
   Phase: {
     findUnique: (db, id) =>
-      db.phase.findUnique({ where: { id }, select: { status: true, projectId: true } }),
+      db.phase.findUnique({
+        where: { id },
+        select: { status: true, projectId: true },
+      }),
   },
   Task: {
     findUnique: (db, id) =>
-      db.task.findUnique({ where: { id }, select: { status: true, projectId: true } }),
+      db.task.findUnique({
+        where: { id },
+        select: { status: true, projectId: true },
+      }),
   },
   FileRequirement: {
     findUnique: (db, id) =>
-      db.fileRequirement.findUnique({ where: { id }, select: { status: true, projectId: true } }),
+      db.fileRequirement.findUnique({
+        where: { id },
+        select: { status: true, projectId: true },
+      }),
   },
   PurchaseRequest: {
     findUnique: (db, id) =>
-      db.purchaseRequest.findUnique({ where: { id }, select: { status: true, projectId: true } }),
+      db.purchaseRequest.findUnique({
+        where: { id },
+        select: { status: true, projectId: true },
+      }),
   },
   SupplierRequest: {
     findUnique: (db, id) =>
-      db.supplierRequest.findUnique({ where: { id }, select: { status: true, projectId: true } }),
+      db.supplierRequest.findUnique({
+        where: { id },
+        select: { status: true, projectId: true },
+      }),
   },
   PurchaseOrder: {
     findUnique: (db, id) =>
-      db.purchaseOrder.findUnique({ where: { id }, select: { status: true, projectId: true } }),
+      db.purchaseOrder.findUnique({
+        where: { id },
+        select: { status: true, projectId: true },
+      }),
   },
   PurchaseContract: {
     findUnique: (db, id) =>
@@ -134,7 +159,9 @@ const ENTITY_READERS: {
           where: { id },
           select: { status: true, order: { select: { projectId: true } } },
         })
-        .then((r) => (r ? { status: r.status, projectId: r.order.projectId } : null)),
+        .then(r =>
+          r ? { status: r.status, projectId: r.order.projectId } : null
+        ),
   },
   PurchasePayment: {
     findUnique: (db, id) =>
@@ -143,19 +170,30 @@ const ENTITY_READERS: {
           where: { id },
           select: { status: true, order: { select: { projectId: true } } },
         })
-        .then((r) => (r ? { status: r.status, projectId: r.order.projectId } : null)),
+        .then(r =>
+          r ? { status: r.status, projectId: r.order.projectId } : null
+        ),
   },
   GoodsArrival: {
     findUnique: (db, id) =>
-      db.goodsArrival.findUnique({ where: { id }, select: { status: true, projectId: true } }),
+      db.goodsArrival.findUnique({
+        where: { id },
+        select: { status: true, projectId: true },
+      }),
   },
   ExpenseClaim: {
     findUnique: (db, id) =>
-      db.expenseClaim.findUnique({ where: { id }, select: { status: true, projectId: true } }),
+      db.expenseClaim.findUnique({
+        where: { id },
+        select: { status: true, projectId: true },
+      }),
   },
   UrgeRecord: {
     findUnique: (db, id) =>
-      db.urgeRecord.findUnique({ where: { id }, select: { status: true, projectId: true } }),
+      db.urgeRecord.findUnique({
+        where: { id },
+        select: { status: true, projectId: true },
+      }),
   },
 }
 
@@ -209,13 +247,17 @@ export interface TransitionResult {
  */
 export async function transitionEntity(
   db: Db,
-  opts: TransitionOptions,
+  opts: TransitionOptions
 ): Promise<TransitionResult> {
   const { entityType, entityId, to, actorId } = opts
   const reader = ENTITY_READERS[entityType]
   const current = await reader.findUnique(db, entityId)
   if (!current) {
-    throw new TransitionError(404, `${entityType} 不存在：${entityId}`, 'NOT_FOUND')
+    throw new TransitionError(
+      404,
+      `${entityType} 不存在：${entityId}`,
+      'NOT_FOUND'
+    )
   }
   if (current.status === to) {
     return { from: to, to, changed: false, projectId: current.projectId }
