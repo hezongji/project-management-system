@@ -26,8 +26,7 @@ import {
   Save,
   ShieldCheck,
   Star,
-  Trash2,
-} from 'lucide-react'
+  Trash2, Upload} from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -85,6 +84,32 @@ function ProcessTemplatesPageInner() {
   const [deleting, setDeleting] = React.useState(false)
   const [confirmDefault, setConfirmDefault] = React.useState<ProcessTemplateDTO | null>(null)
   const [settingDefault, setSettingDefault] = React.useState(false)
+  const fileInputRef = React.useRef<HTMLInputElement>(null)
+  const [importing, setImporting] = React.useState(false)
+
+  /** ★ DataFlow V2：导入模板 JSON 文件（pm-project-template/v1 格式） */
+  async function handleImportFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    setImporting(true)
+    try {
+      const text = await file.text()
+      const payload = JSON.parse(text)
+      const res = await ProcessTemplateService.importTemplate(payload)
+      toast({
+        description: `模板「${res.name}」已导入：${res.stageCount} 阶段 / ${res.taskCount} 预建任务 / ${res.deliverableCount} 交付物`,
+      })
+      void queryClient.invalidateQueries({ queryKey: ['process-templates'] })
+    } catch (err) {
+      toast({
+        variant: 'destructive',
+        description: err instanceof Error ? err.message : '模板导入失败（请检查 JSON 格式）',
+      })
+    } finally {
+      setImporting(false)
+    }
+  }
 
   function openEditor(mode: EditorMode) {
     if (mode.kind === 'create') {
@@ -331,9 +356,26 @@ function ProcessTemplatesPageInner() {
           </p>
         </div>
         {isAdmin ? (
-          <Button onClick={() => openEditor({ kind: 'create', base: null })}>
-            <Plus className="mr-1 h-4 w-4" /> 新建模板
-          </Button>
+          <div className="flex items-center gap-2">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".json,application/json"
+              className="hidden"
+              onChange={handleImportFile}
+              disabled={importing}
+            />
+            <Button
+              variant="outline"
+              disabled={importing}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <Upload className="mr-1 h-4 w-4" /> {importing ? '导入中…' : '导入 JSON'}
+            </Button>
+            <Button onClick={() => openEditor({ kind: 'create', base: null })}>
+              <Plus className="mr-1 h-4 w-4" /> 新建模板
+            </Button>
+          </div>
         ) : null}
       </div>
 

@@ -77,6 +77,15 @@ export function toApiStages(stages: EditableStage[]): Array<
 // ───────────────────────────── service ─────────────────────────────
 
 export const ProcessTemplateService = {
+  /** ★ DataFlow V2：导入项目模板 JSON（pm-project-template/v1 格式，如全链档案导出的模板文件） */
+  importTemplate: (payload: Record<string, unknown>) =>
+    ApiService.post<{
+      id: string
+      name: string
+      stageCount: number
+      taskCount: number
+      deliverableCount: number
+    }>('/process-templates/import', payload).then((r) => unwrap(r)),
   list: () =>
     ApiService.get<{ items: ProcessTemplateDTO[] }>('/process-templates').then((r) =>
       unwrap(r).items,

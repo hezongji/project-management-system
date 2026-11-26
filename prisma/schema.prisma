@@ -220,6 +220,7 @@ model TemplateStage {
   ownerJobTitle  String?                           // ★ 负责岗位名（引用 JobTitle.name）
   deliverables   Json?                             // 交付物数组 [{name, required, purpose, scope}]
   checklist      Json?                             // 阶段验收检查项 ["..."]
+  tasks          Json?                             // ★ 模板预建任务（DataFlow V2 模板导入）：[{title, priority}]
   @@index([templateId])
 }
 

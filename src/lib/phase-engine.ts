@@ -103,6 +103,31 @@ interface DeliverableDef {
   scope?: 'PUBLIC' | 'RESTRICTED' | 'PRIVATE'
 }
 
+
+/** 模板预建任务 JSON 运行时解析（零断言，形态防御）：[{title, priority?}]，脏条目剔除 */
+interface TemplateTaskDef {
+  title: string
+  priority?: 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT' // 缺省=MEDIUM（建任务时由 Prisma default 兜底）
+}
+
+function parseTemplateTasks(value: Prisma.JsonValue | null | undefined): TemplateTaskDef[] {
+  if (!Array.isArray(value)) return []
+  const out: TemplateTaskDef[] = []
+  for (const item of value) {
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) continue
+    const title = 'title' in item ? item.title : undefined
+    if (typeof title !== 'string' || title.trim() === '') continue
+    const priority = 'priority' in item ? item.priority : undefined
+    out.push({
+      title: title.trim(),
+      ...(priority === 'LOW' || priority === 'MEDIUM' || priority === 'HIGH' || priority === 'URGENT'
+        ? { priority }
+        : {}),
+    })
+  }
+  return out.slice(0, 99)
+}
+
 /**
  * deliverables Json 列运行时解析（零断言，含形态防御）：
  * 非数组/条目非对象/无 name 字符串 → 剔除；脏数据降级为空数组，不阻断实例化。
@@ -134,6 +159,8 @@ function parseDeliverables(value: Prisma.JsonValue): DeliverableDef[] {
 export interface InstantiateResult {
   project: Project
   phaseCount: number
+  /** ★ 模板预建任务数（DataFlow V2 模板导入增强层；0=模板无任务） */
+  taskCount: number
   catalogCount: number
   requirementCount: number
   conversationId: string
@@ -391,6 +418,8 @@ export async function instantiateProject(
         { userId: string; title: string | null }
       >() // 阶段负责人自动入成员（去重）
 
+      let taskCount = 0 // ★ 模板预建任务计数（DataFlow V2）
+
       for (const stage of template.stages) {
         const override = overrideByOrder.get(stage.order)
         let ownerId: string | null = null
@@ -442,7 +471,7 @@ export async function instantiateProject(
           }
         }
 
-        await tx.phase.create({
+        const phase = await tx.phase.create({
           data: {
             projectId: project.id,
             code: phaseCodeOf(stage.order),
@@ -454,6 +483,26 @@ export async function instantiateProject(
             ...(checklistItems.length > 0 ? { checklist: checklistItems } : {}),
           },
         })
+
+        // ★ 模板预建任务（DataFlow V2 模板导入增强层）：tasks Json → 本阶段 Task 批量落库。
+        // 跳过阶段不建任务（与目录/条目口径一致）；assignee 智能默认=阶段负责人（匹配到时）
+        const stageTasks = parseTemplateTasks(stage.tasks)
+        if (status !== 'SKIPPED') {
+          for (const t of stageTasks) {
+            await tx.task.create({
+              data: {
+                projectId: project.id,
+                phaseId: phase.id,
+                title: t.title,
+                ...(t.priority ? { priority: t.priority } : {}),
+                status: 'TODO',
+                creatorId: userId,
+                ...(ownerId ? { assigneeId: ownerId } : {}),
+              },
+            })
+          }
+          taskCount += stageTasks.length
+        }
       }
 
       // ── 动作③：deliverables → FileCatalog（NN-阶段名）+ FileRequirement ──
@@ -651,6 +700,7 @@ export async function instantiateProject(
       return {
         project,
         phaseCount: template.stages.length,
+        taskCount,
         catalogCount,
         requirementCount,
         conversationId: conversation.id,

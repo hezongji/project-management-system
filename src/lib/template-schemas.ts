@@ -15,6 +15,12 @@ export const deliverableSchema = z.object({
   scope: z.enum(['PUBLIC', 'RESTRICTED', 'PRIVATE']).optional(),
 })
 
+/** 模板预建任务（DataFlow V2 模板导入增强层：实例化时按阶段批量建 Task） */
+export const templateTaskSchema = z.object({
+  title: z.string().trim().min(1, '任务标题不能为空').max(500),
+  priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'URGENT']).optional(),
+})
+
 /** 模板阶段（§7.3 POST body stages 元素；id 仅编辑态携带，服务端忽略） */
 export const stageSchema = z.object({
   id: z.string().optional(),
@@ -23,6 +29,7 @@ export const stageSchema = z.object({
   ownerJobTitle: z.string().trim().max(50).nullable().optional(),
   deliverables: z.array(deliverableSchema).max(50).nullable().optional(),
   checklist: z.array(z.string().trim().min(1).max(200)).max(50).nullable().optional(),
+  tasks: z.array(templateTaskSchema).max(99).nullable().optional(),
 })
 
 /** stages 排序后重编 1..n（phase-engine 依赖 order 连续生成 PHxx） */

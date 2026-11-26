@@ -1,0 +1,2 @@
+json_agg
+"[{""code"":""DEMO25031"",""name"":""示例客户32有限公司项目"",""status"":""ACTIVE"",""priority"":""MEDIUM"",""amount"":1240093.15,""customer"":""示例客户32有限公司"",""location"":null,""contractNo"":""EXAMPLE-HT-031"",""signedAt"":""2025-09-02T00:00:00"",""plannedStart"":""2025-09-02T00:00:00"",""plannedEnd"":null,""actualEnd"":null,""isArchived"":false}]"
