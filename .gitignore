@@ -153,6 +153,8 @@ prisma/data/generated/
 # 部署/运维脚本（含服务器密码/IP，不提交）
 *.sh
 !scripts/build-apk.sh
+# 多租户开通脚本（产品化交付工具，必须入库）
+!scripts/provision-tenant.sh
 !deploy/install.sh
 DEPLOYMENT_GUIDE.md
 .audit/
