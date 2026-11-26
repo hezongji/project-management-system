@@ -56,8 +56,11 @@ import { MessageSquare, Send, Hash, Users, Paperclip, X, Plus, Loader2, Sparkles
 import { useFocusHighlight } from '@/hooks/use-focus-highlight'
 import { FocusRing } from '@/components/ui/focus-ring'
 
-const WS_URL = process.env.NEXT_PUBLIC_WS_URL || 'http://localhost:3002'
-const REVOKE_WINDOW_MS = 2 * 60 * 1000
+// ★ 多租户产品化（2026-11-27）：NEXT_PUBLIC_WS_URL 未显式配置时回退「同源 /api/im-socket」，
+// 使同一份构建产物可服务任意域名（无需按租户重新构建）。
+const WS_URL =
+  process.env.NEXT_PUBLIC_WS_URL ||
+  (typeof window !== 'undefined' ? `${window.location.origin}/api/im-socket` : '');const REVOKE_WINDOW_MS = 2 * 60 * 1000
 
 interface UserLite {
   id: string

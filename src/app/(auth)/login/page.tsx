@@ -1,5 +1,6 @@
 'use client'
 
+import { BRAND } from '@/lib/brand'
 import * as React from 'react'
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
@@ -126,11 +127,11 @@ export default function LoginPage() {
           {/* 公司 Logo */}
           <img
             src="/logo.png"
-            alt="上海镒洋流体技术有限公司"
+            alt={BRAND.company}
             className="mx-auto h-20 w-20 object-contain drop-shadow-sm"
           />
           <h2 className="mt-3 text-2xl font-bold tracking-tight text-foreground">
-            上海镒洋流体技术有限公司
+            {BRAND.company}
           </h2>
           <p className="eyebrow mt-1.5">
             项目管理系统
@@ -241,7 +242,7 @@ export default function LoginPage() {
         </Card>
 
         <p className="text-center text-xs text-muted-foreground">
-          © 2026 上海镒洋流体技术有限公司 · 项目管理系统 v1.6
+          © 2026 {BRAND.company} · {BRAND.system} v1.6
         </p>
       </div>
     </div>

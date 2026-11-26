@@ -207,11 +207,13 @@ const EXPENSE_CATEGORIES: { name: string; code: string; sort: number }[] = [
   { name: '其他', code: 'OTHER', sort: 11 },
 ];
 
+// ★ 多租户产品化（2026-11-27）：管理员账号由环境变量注入，便于每租户独立开通
+//   ADMIN_EMAIL / ADMIN_USERNAME / ADMIN_PASSWORD / ADMIN_NAME（缺省沿用镒洋基线值）
 const ADMIN = {
-  email: 'admin@yiyangflow.com',
-  username: 'admin',
-  name: '系统管理员',
-  password: 'Yiyang@2026',
+  email: process.env.ADMIN_EMAIL?.trim() || 'admin@yiyangflow.com',
+  username: process.env.ADMIN_USERNAME?.trim() || 'admin',
+  name: process.env.ADMIN_NAME?.trim() || '系统管理员',
+  password: process.env.ADMIN_PASSWORD?.trim() || 'Yiyang@2026',
 };
 
 async function main() {

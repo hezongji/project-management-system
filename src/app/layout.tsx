@@ -1,3 +1,4 @@
+import { BRAND } from '@/lib/brand'
 import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
@@ -12,7 +13,7 @@ const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 
 export const metadata: Metadata = {
         title: {
-                default: "上海镒洋流体 · 项目管理系统",
+                default: `${BRAND.company} · ${BRAND.system}`,
                 template: "%s · 项目管理系统",
         },
         description: "现代化的项目管理和团队协作平台",

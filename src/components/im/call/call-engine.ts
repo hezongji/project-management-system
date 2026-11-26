@@ -17,8 +17,11 @@ import { io, type Socket } from 'socket.io-client'
 import type { CallMedia, CallSnapshot, IceServerConfig, PeerInfo, SignalData } from './types'
 import { playConnectedBlip, startRingtone, startTitleFlash, stopRingtone, stopTitleFlash } from './ringtone'
 
-const WS_URL = process.env.NEXT_PUBLIC_WS_URL || 'http://localhost:3002'
-/** 客户端引擎构建号（media-fail 上报携带，日志区分代码版本） */
+// ★ 多租户产品化（2026-11-27）：NEXT_PUBLIC_WS_URL 未显式配置时回退「同源 /api/im-socket」，
+// 使同一份构建产物可服务任意域名（无需按租户重新构建）。
+const WS_URL =
+  process.env.NEXT_PUBLIC_WS_URL ||
+  (typeof window !== 'undefined' ? `${window.location.origin}/api/im-socket` : '');/** 客户端引擎构建号（media-fail 上报携带，日志区分代码版本） */
 const ENGINE_BUILD = 'call-20260906-3'
 
 /** 连接态看门狗：disconnected 后等待恢复的时长 */

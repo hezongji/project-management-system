@@ -1,3 +1,4 @@
+import { BRAND } from '@/lib/brand'
 import Link from 'next/link'
 import { FileQuestion } from 'lucide-react'
 
@@ -26,7 +27,7 @@ export default function NotFound() {
         </Link>
       </div>
       <p className="mt-12 text-xs text-muted-foreground">
-        上海镒洋流体技术有限公司 · 项目管理系统
+        {BRAND.company} · {BRAND.system}
       </p>
     </div>
   )
