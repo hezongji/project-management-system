@@ -3,8 +3,8 @@
 import re
 import sys
 
-SRC = 'scripts/export-pm-data.sql'
-DST = sys.argv[1] if len(sys.argv) > 1 else 'scripts/export-one-line.sql'
+SRC = sys.argv[1] if len(sys.argv) > 1 else 'scripts/export-pm-data.sql'
+DST = sys.argv[2] if len(sys.argv) > 2 else SRC.replace('.sql', '-one-line.sql')
 
 try:
     with open(SRC, encoding='utf-8') as f:
@@ -18,12 +18,14 @@ while i < len(lines):
     line = lines[i]
     if line.startswith('\\copy '):
         parts = [line]
-        # 吞到语句末尾：以 WITH CSV HEADER 结尾的行
-        while i + 1 < len(lines):
-            i += 1
-            parts.append(lines[i].strip())
-            if lines[i].rstrip().endswith('WITH CSV HEADER'):
-                break
+        # 已完整（单行即以 WITH CSV HEADER 结尾）→ 直接输出，防吞并下一条语句
+        if not line.rstrip().endswith('WITH CSV HEADER'):
+            # 吞到语句末尾：以 WITH CSV HEADER 结尾的行
+            while i + 1 < len(lines):
+                i += 1
+                parts.append(lines[i].strip())
+                if lines[i].rstrip().endswith('WITH CSV HEADER'):
+                    break
         out.append(re.sub(r'\s+', ' ', ' '.join(parts)))
     else:
         out.append(line)
