@@ -52,6 +52,8 @@ export default function RootLayout({
                                                 "mist",
                                                 "mint",
                                                 "dusk",
+                                                "macos",
+                                                "macos-dark",
                                         ]}
                                         enableSystem
                                         disableTransitionOnChange

@@ -263,6 +263,97 @@
     --shadow-lg-a: 0.45;
     --popover-shadow: 0 4px 12px hsl(20 30% 3% / 0.4), 0 16px 48px hsl(20 30% 3% / 0.5);
   }
+
+  /* ═══════════════════════════════════════════════════════════════
+     macOS 主题（2026-11-27 新增）—— 苹果桌面语言：系统蓝 + 毛玻璃 + 12px 圆角
+     变体一：.macos       Sonoma 浅色（vibrancy 侧栏 + 白色浮层）
+     变体二：.macos-dark  石墨深色（Appearance=Dark，单色钢蓝克制）
+     ═══════════════════════════════════════════════════════════════ */
+
+  /* ── macOS 浅色（Sonoma）：系统蓝 #007AFF + 冷银底 #F2F2F7 ── */
+  .macos {
+    --background: 240 20% 96.5%;        /* 系统窗口底 #F2F2F7 */
+    --foreground: 240 3% 12%;           /* 主标签 #1D1D1F */
+    --card: 0 0% 100%;                  /* 白色浮层面板 */
+    --card-foreground: 240 3% 12%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 240 3% 12%;
+    --primary: 211 100% 50%;            /* 系统蓝 #007AFF */
+    --primary-foreground: 0 0% 100%;
+    --secondary: 240 14% 95%;           /* 控件填充 #F0F0F4 */
+    --secondary-foreground: 240 3% 12%;
+    --muted: 240 14% 95%;
+    --muted-foreground: 240 4% 42%;     /* 次级文字 #6E6E73，对比 ≥4.5:1 */
+    --accent: 240 16% 93%;              /* hover 填充 */
+    --accent-foreground: 240 3% 12%;
+    --destructive: 4 100% 59%;          /* 系统红 #FF3B30 */
+    --destructive-foreground: 0 0% 100%;
+    --border: 240 8% 88%;               /* 分隔线（macOS separator 近似） */
+    --input: 240 8% 88%;
+    --ring: 211 100% 50%;
+    --radius: 0.75rem;                  /* macOS 12px 圆角 */
+    --success: 135 59% 40%;             /* 系统绿 #34C759 压深保对比 */
+    --success-foreground: 0 0% 100%;
+    --warning: 35 100% 45%;             /* 系统橙 #FF9F0A 压深 */
+    --warning-foreground: 0 0% 100%;
+    --info: 200 85% 45%;                /* 系统青 #5AC8FA 压深 */
+    --info-foreground: 0 0% 100%;
+    --gradient-from: 211 100% 62%;
+    --gradient-to: 224 100% 68%;
+    --chat-bg: 240 16% 94%;
+    --glow-a: 211 95% 88%;
+    --glow-b: 262 75% 92%;
+    --glow-strength: 0.5;
+    --sidebar: 240 16% 94.5%;           /* 侧栏基色（叠加 vibrancy 后为磨砂） */
+    /* 阴影性格：macOS 大扩散低对比，暖中带冷 */
+    --shadow-color: 240 15% 25%;
+    --shadow-sm-a: 0.06;
+    --shadow-md-a: 0.11;
+    --shadow-lg-a: 0.18;
+    --popover-shadow: 0 10px 30px hsl(240 15% 25% / 0.14), 0 0 0 0.5px hsl(240 15% 25% / 0.06);
+  }
+
+  /* ── macOS 深色（石墨）：单色钢蓝一色贯穿，克制冷灰 ── */
+  .macos-dark {
+    --background: 240 5% 11%;           /* 石墨底 #1B1B1F */
+    --foreground: 240 6% 93%;           /* #EAEAEF */
+    --card: 240 4% 15%;                 /* 浮层 #252529 */
+    --card-foreground: 240 6% 93%;
+    --popover: 240 5% 17.5%;
+    --popover-foreground: 240 6% 93%;
+    --primary: 211 100% 52%;            /* 深色模式系统蓝 #0A84FF */
+    --primary-foreground: 0 0% 100%;
+    --secondary: 240 5% 19%;
+    --secondary-foreground: 240 6% 93%;
+    --muted: 240 5% 19%;
+    --muted-foreground: 240 5% 64%;     /* #9A9AA2 */
+    --accent: 240 6% 22%;
+    --accent-foreground: 240 6% 93%;
+    --destructive: 4 100% 65%;          /* #FF453A */
+    --destructive-foreground: 0 0% 100%;
+    --border: 240 5% 26%;               /* hairline（暗色下保卡片轮廓） */
+    --input: 240 5% 26%;
+    --ring: 211 100% 52%;
+    --radius: 0.75rem;
+    --success: 135 60% 48%;             /* #30D158 */
+    --success-foreground: 240 20% 10%;
+    --warning: 50 100% 52%;             /* #FFD60A */
+    --warning-foreground: 240 20% 10%;
+    --info: 194 100% 62%;               /* #64D2FF */
+    --info-foreground: 240 20% 10%;
+    --gradient-from: 211 100% 60%;
+    --gradient-to: 224 90% 64%;
+    --chat-bg: 240 5% 13%;
+    --glow-a: 211 70% 20%;
+    --glow-b: 262 50% 17%;
+    --glow-strength: 0.55;
+    --sidebar: 240 5% 12.5%;
+    --shadow-color: 240 30% 3%;
+    --shadow-sm-a: 0.30;
+    --shadow-md-a: 0.36;
+    --shadow-lg-a: 0.46;
+    --popover-shadow: 0 12px 34px hsl(240 30% 3% / 0.5), 0 0 0 0.5px hsl(0 0% 100% / 0.08);
+  }
 }
 
 @layer base {
@@ -758,4 +849,108 @@
 }
 .driver-popover.yy-wiz-popover .driver-popover-close-btn {
   color: hsl(var(--muted-foreground));
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   macOS 主题精修（2026-11-27）
+   目标：不止换配色，而是苹果桌面「材质感」——侧栏 vibrancy、浮层阴影、
+        内高光卡片、SF 字体栈、系统蓝焦点光晕。
+   位置：无层（unlayered）→ 优先级高于 Tailwind utilities，无需 !important。
+   ══════════════════════════════════════════════════════════════════════════ */
+
+/* ── 字体：SF Pro 优先（macOS 原生字形），中文回退苹方 ── */
+.macos body,
+.macos-dark body {
+  font-family:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
+    var(--font-inter), "Helvetica Neue", "PingFang SC", "HarmonyOS Sans SC",
+    "MiSans", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  letter-spacing: -0.011em; /* macOS 字距略收，更贴近系统渲染 */
+}
+
+/* ── 侧栏 vibrancy：毛玻璃 + 饱和度提升（Finder/Mail 侧栏材质） ── */
+.macos aside,
+.macos-dark aside {
+  background-color: hsl(var(--sidebar) / 0.72) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  backdrop-filter: blur(28px) saturate(180%);
+  border-right-color: hsl(var(--foreground) / 0.08) !important;
+}
+
+/* ── 顶栏：更薄的分隔线 + 轻模糊（macOS 工具栏） ── */
+.macos header,
+.macos-dark header {
+  border-bottom-color: hsl(var(--foreground) / 0.07);
+}
+
+/* ── 卡片：顶部 1px 内高光（macOS 浮岛质感）+ 极柔投影 ── */
+.macos .card {
+  box-shadow:
+    inset 0 1px 0 hsl(0 0% 100% / 0.85),
+    0 1px 2px hsl(var(--shadow-color) / var(--shadow-sm-a)),
+    0 0 0 0.5px hsl(var(--shadow-color) / 0.05);
+}
+.macos-dark .card {
+  box-shadow:
+    inset 0 1px 0 hsl(0 0% 100% / 0.06),
+    0 1px 2px hsl(var(--shadow-color) / var(--shadow-sm-a)),
+    0 0 0 0.5px hsl(0 0% 100% / 0.04);
+}
+.macos .card-interactive:hover {
+  box-shadow:
+    inset 0 1px 0 hsl(0 0% 100% / 0.9),
+    0 2px 6px hsl(var(--shadow-color) / calc(var(--shadow-sm-a) + 0.02)),
+    0 14px 34px hsl(var(--shadow-color) / var(--shadow-lg-a));
+}
+.macos-dark .card-interactive:hover {
+  box-shadow:
+    inset 0 1px 0 hsl(0 0% 100% / 0.08),
+    0 2px 6px hsl(var(--shadow-color) / calc(var(--shadow-sm-a) + 0.02)),
+    0 14px 34px hsl(var(--shadow-color) / var(--shadow-lg-a));
+}
+
+/* ── 弹层（菜单/下拉/对话框）：macOS 悬浮窗阴影 + 圆角 ── */
+.macos [data-radix-popper-content-wrapper] > div,
+.macos-dark [data-radix-popper-content-wrapper] > div,
+.macos [role="dialog"],
+.macos-dark [role="dialog"] {
+  box-shadow: var(--popover-shadow);
+  border-radius: calc(var(--radius) + 2px);
+}
+
+/* ── 焦点可见：系统蓝 3px 光晕（macOS 键盘焦点环） ── */
+.macos :focus-visible,
+.macos-dark :focus-visible {
+  outline: 2px solid hsl(var(--primary) / 0.65);
+  outline-offset: 2px;
+}
+
+/* ── 深色滚动条（与 dark/dusk 同策略） ── */
+.macos-dark * {
+  scrollbar-color: hsl(var(--foreground) / 0.16) transparent;
+}
+.macos-dark *::-webkit-scrollbar-thumb {
+  background: hsl(var(--foreground) / 0.16);
+}
+.macos-dark *::-webkit-scrollbar-thumb:hover {
+  background: hsl(var(--foreground) / 0.28);
+}
+
+/* ── 主按钮：macOS 蓝的高光质感（顶部内白 + 细描边） ── */
+.macos .btn-primary {
+  box-shadow:
+    inset 0 1px 0 hsl(0 0% 100% / 0.22),
+    0 1px 2px hsl(var(--primary) / 0.35);
+}
+.macos .btn-primary:hover {
+  box-shadow:
+    inset 0 1px 0 hsl(0 0% 100% / 0.26),
+    0 3px 10px hsl(var(--primary) / 0.42);
+}
+
+/* ── 输入框：macOS 内凹微阴影 ── */
+.macos .input,
+.macos .input:focus-visible,
+.macos-dark .input {
+  box-shadow: inset 0 1px 2px hsl(var(--shadow-color) / 0.06);
 }

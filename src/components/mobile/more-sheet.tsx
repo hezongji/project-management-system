@@ -24,6 +24,8 @@ const THEMES: Array<{ value: string; label: string }> = [
   { value: 'mint', label: '薄荷' },
   { value: 'dark', label: '深色' },
   { value: 'dusk', label: '柔夜' },
+  { value: 'macos', label: 'macOS' },
+  { value: 'macos-dark', label: 'macOS 深色' },
 ]
 
 /** 底部 Tab 已占的入口（工作台/项目列表），抽屉里不再重复 */

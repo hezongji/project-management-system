@@ -443,6 +443,20 @@ export function Sidebar({ className }: SidebarProps) {
                 />
                 浅色
               </SelectItem>
+              <SelectItem value="macos">
+                <span
+                  className="mr-2 inline-block h-2.5 w-2.5 shrink-0 rounded-full ring-1 ring-inset ring-black/10"
+                  style={{ background: "#007AFF" }}
+                />
+                macOS
+              </SelectItem>
+              <SelectItem value="macos-dark">
+                <span
+                  className="mr-2 inline-block h-2.5 w-2.5 shrink-0 rounded-full ring-1 ring-inset ring-black/10"
+                  style={{ background: "#1B1B1F" }}
+                />
+                macOS 深色
+              </SelectItem>
               <SelectItem value="warm">
                 <span
                   className="mr-2 inline-block h-2.5 w-2.5 shrink-0 rounded-full ring-1 ring-inset ring-black/10"
