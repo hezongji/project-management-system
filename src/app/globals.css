@@ -914,6 +914,22 @@
   letter-spacing: 0; /* 等宽不加负字距，避免编号挤在一起 */
 }
 
+/* ③b 等宽容器内的后代也保持等宽（否则 ② 的逐元素规则会把子节点拉回 sans） */
+.macos .font-mono :where(*),
+.macos-dark .font-mono :where(*) {
+  font-family: var(--app-font-mono);
+}
+
+/* ③c 大标题字距更紧（对应 macOS 的 SF Pro Display 光学尺寸） */
+.macos :where(h1),
+.macos-dark :where(h1) {
+  letter-spacing: -0.022em;
+}
+.macos :where(h2, h3),
+.macos-dark :where(h2, h3) {
+  letter-spacing: -0.016em;
+}
+
 /* ④ 数字表格化排版沿用系统等宽数字特性（SF Pro 的 tnum） */
 .macos .tabular,
 .macos .stat-number,
