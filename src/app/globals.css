@@ -403,15 +403,18 @@
   }
   /* 暗色系：滚动条 thumb 改半透明前景，避免深色侧栏上的亮条突兰 */
   .dark *,
-  .dusk * {
+  .dusk *,
+  .macos-dark * {
     scrollbar-color: hsl(var(--foreground) / 0.14) transparent;
   }
   .dark *::-webkit-scrollbar-thumb,
-  .dusk *::-webkit-scrollbar-thumb {
+  .dusk *::-webkit-scrollbar-thumb,
+  .macos-dark *::-webkit-scrollbar-thumb {
     background: hsl(var(--foreground) / 0.14);
   }
   .dark *::-webkit-scrollbar-thumb:hover,
-  .dusk *::-webkit-scrollbar-thumb:hover {
+  .dusk *::-webkit-scrollbar-thumb:hover,
+  .macos-dark *::-webkit-scrollbar-thumb:hover {
     background: hsl(var(--foreground) / 0.26);
   }
   /* 全局标题排版：负字距 + 字重（Linear 风格核心） */
@@ -552,7 +555,8 @@
     font-weight: 500;
   }
   .dark .badge-soft-primary,
-  .dusk .badge-soft-primary {
+  .dusk .badge-soft-primary,
+  .macos-dark .badge-soft-primary {
     background: hsl(var(--primary) / 0.18);
     color: hsl(var(--primary) / 0.95);
   }
@@ -562,7 +566,8 @@
     font-weight: 500;
   }
   .dark .badge-soft-success,
-  .dusk .badge-soft-success {
+  .dusk .badge-soft-success,
+  .macos-dark .badge-soft-success {
     background: hsl(var(--success) / 0.18);
     color: hsl(var(--success));
   }
@@ -572,7 +577,8 @@
     font-weight: 500;
   }
   .dark .badge-soft-warning,
-  .dusk .badge-soft-warning {
+  .dusk .badge-soft-warning,
+  .macos-dark .badge-soft-warning {
     background: hsl(var(--warning) / 0.18);
     color: hsl(var(--warning));
   }
@@ -582,7 +588,8 @@
     font-weight: 500;
   }
   .dark .badge-soft-destructive,
-  .dusk .badge-soft-destructive {
+  .dusk .badge-soft-destructive,
+  .macos-dark .badge-soft-destructive {
     background: hsl(var(--destructive) / 0.18);
     color: hsl(var(--destructive));
   }
@@ -592,7 +599,8 @@
     font-weight: 500;
   }
   .dark .badge-soft-info,
-  .dusk .badge-soft-info {
+  .dusk .badge-soft-info,
+  .macos-dark .badge-soft-info {
     background: hsl(var(--info) / 0.18);
     color: hsl(var(--info));
   }
@@ -953,17 +961,6 @@
 .macos-dark :focus-visible {
   outline: 2px solid hsl(var(--primary) / 0.65);
   outline-offset: 2px;
-}
-
-/* ── 深色滚动条（与 dark/dusk 同策略） ── */
-.macos-dark * {
-  scrollbar-color: hsl(var(--foreground) / 0.16) transparent;
-}
-.macos-dark *::-webkit-scrollbar-thumb {
-  background: hsl(var(--foreground) / 0.16);
-}
-.macos-dark *::-webkit-scrollbar-thumb:hover {
-  background: hsl(var(--foreground) / 0.28);
 }
 
 /* ── 主按钮：macOS 蓝的高光质感（顶部内白 + 细描边） ── */
