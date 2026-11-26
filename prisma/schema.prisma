@@ -698,6 +698,25 @@ model ActivityLog {
   @@index([projectId, createdAt])
 }
 
+model EntityTransition {                         // ★ 状态变更历史（DataFlow V2）：任意实体状态全履历
+  id          String   @id @default(cuid())
+  entityType  String                                // Project | Phase | Task | FileRequirement | PurchaseRequest | ...
+  entityId    String
+  field       String   @default("status")          // 预留非状态字段追踪（如 ownerId）
+  fromValue   String?
+  toValue     String
+  projectId   String?                               // 冗余锚点（跨模块履历查询）；无项目实体为 null
+  actorId     String                                // 操作人 userId；联动/定时器=SYSTEM
+  reason      String?                               // 回退/跳过/驳回必填
+  source      String   @default("API")              // API | SYSTEM | LINKAGE | MIGRATION
+  meta        Json?                                 // 附加上下文（如采购推进 action 名）
+  createdAt   DateTime @default(now())
+
+  @@index([entityType, entityId, createdAt])
+  @@index([projectId, createdAt])
+  @@index([actorId, createdAt])
+}
+
 // ═══════════ 系统设置（P5 admin/审计/存储）═══════════
 
 model SystemSetting {

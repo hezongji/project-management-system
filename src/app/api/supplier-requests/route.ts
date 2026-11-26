@@ -27,6 +27,7 @@ import {
 import { emitEntityChanged } from "@/lib/entity-sync";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
+import { transitionEntity } from '@/lib/transition'
 
 export const dynamic = "force-dynamic";
 
@@ -214,13 +215,23 @@ export const POST = apiHandler(async (request: NextRequest) => {
           await tx.purchaseRequest.update({
             where: { id: body.requestId },
             data: {
-              ...(srcReq.status === "PROCESSING" ||
-              srcReq.status === "SUBMITTED"
-                ? { status: "DECOMPOSED" as const }
-                : {}),
               ...(srcReq.handlerId ? {} : { handlerId: user.userId }),
             },
           });
+          if (
+            srcReq.status === "PROCESSING" ||
+            srcReq.status === "SUBMITTED"
+          ) {
+            await transitionEntity(tx, {
+              entityType: "PurchaseRequest",
+              entityId: body.requestId,
+              to: "DECOMPOSED",
+              actorId: user.userId,
+              activityAction: "purchase-request.decompose",
+              reason: "采购需求已分解（发布供应商任务）",
+              meta: { via: "POST /api/supplier-requests" },
+            });
+          }
         }
         // allocatedQty 累加回写（按溯源 itemIds；无溯源则按名称+规格匹配兜底）
         for (const it of body.items) {

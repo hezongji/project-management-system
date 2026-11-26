@@ -35,6 +35,7 @@ import {
   MAX_ITEM_AMOUNT,
 } from "@/app/api/expense-claims/_shared";
 import { emitEntityChanged } from "@/lib/entity-sync";
+import { transitionEntity } from "@/lib/transition";
 import { z } from "zod";
 
 export const dynamic = "force-dynamic";
@@ -115,6 +116,7 @@ export const PATCH = apiHandler<Ctx>(
     // ── ② 状态流转（五步审批流） ─────────────────────────────
     if (body.action) {
       const data: Record<string, unknown> = {};
+      let toStatus: string | null = null; // ★ DataFlow V2：状态目标（统一走 transitionEntity）
       switch (body.action) {
         case "submit": {
           if (!isSubmitter) throw ApiError.forbidden("仅报销人可提交报销单");
@@ -125,8 +127,7 @@ export const PATCH = apiHandler<Ctx>(
           if (claim.items.length === 0) {
             throw ApiError.badRequest("报销单至少需要一条费用明细才能提交");
           }
-          data.status = "SUBMITTED";
-          data.rejectedReason = null;
+          toStatus = "SUBMITTED";
           break;
         }
         case "approve": {
@@ -134,7 +135,7 @@ export const PATCH = apiHandler<Ctx>(
           if (claim.status !== "SUBMITTED") {
             throw ApiError.badRequest(`当前状态 ${claim.status} 不可审批`);
           }
-          data.status = "APPROVED";
+          toStatus = "APPROVED";
           data.approvedById = user.userId;
           data.approvedAt = new Date();
           break;
@@ -146,7 +147,7 @@ export const PATCH = apiHandler<Ctx>(
           }
           if (!body.rejectedReason?.trim())
             throw ApiError.badRequest("驳回必须填写原因");
-          data.status = "REJECTED";
+          toStatus = "REJECTED";
           data.rejectedReason = body.rejectedReason.trim();
           break;
         }
@@ -159,7 +160,7 @@ export const PATCH = apiHandler<Ctx>(
           if (claim.status !== "APPROVED") {
             throw ApiError.badRequest(`当前状态 ${claim.status} 不可打款`);
           }
-          data.status = "PAID";
+          toStatus = "PAID";
           data.paidById = user.userId;
           data.paidAt = new Date();
           break;
@@ -169,8 +170,7 @@ export const PATCH = apiHandler<Ctx>(
           if (claim.status !== "REJECTED") {
             throw ApiError.badRequest(`当前状态 ${claim.status} 不可重新编辑`);
           }
-          data.status = "DRAFT";
-          data.rejectedReason = null;
+          toStatus = "DRAFT"; // reedit：驳回后重新编辑
           break;
         }
         case "withdraw": {
@@ -180,16 +180,38 @@ export const PATCH = apiHandler<Ctx>(
           if (claim.status !== "SUBMITTED") {
             throw ApiError.badRequest(`当前状态 ${claim.status} 不可撤回`);
           }
-          data.status = "DRAFT";
-          data.rejectedReason = null;
+          toStatus = "DRAFT"; // withdraw：撤回重填
           break;
         }
       }
 
-      const updated = await prisma.expenseClaim.update({
-        where: { id: claim.id },
-        data,
-        include: CLAIM_INCLUDE,
+      // ★ DataFlow V2：派生字段与状态变更同事务（update 只写派生字段，status 走统一入口）
+      const updated = await prisma.$transaction(async (tx) => {
+        const u = await tx.expenseClaim.update({
+          where: { id: claim.id },
+          data,
+          include: CLAIM_INCLUDE,
+        });
+        if (toStatus) {
+          await transitionEntity(tx, {
+            entityType: "ExpenseClaim",
+            entityId: claim.id,
+            to: toStatus,
+            actorId: user.userId,
+            isAdmin,
+            activityAction: `expense.${body.action}`,
+            reason:
+              body.action === "reject"
+                ? body.rejectedReason?.trim()
+                : `报销单流转：${body.action}`,
+            meta: { via: "PATCH /api/expense-claims/:id", action: body.action },
+          });
+          return tx.expenseClaim.findUniqueOrThrow({
+            where: { id: claim.id },
+            include: CLAIM_INCLUDE,
+          });
+        }
+        return u;
       });
 
       // 数据同步根治（WP6）：报销单状态流转成功 → 广播 entity:changed

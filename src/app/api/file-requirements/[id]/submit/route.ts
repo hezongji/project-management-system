@@ -23,6 +23,7 @@ import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { apiHandler, ok, ApiError, requireAuth } from '@/lib/api-helpers'
 import { requireCan } from '@/lib/permission'
+import { transitionEntity } from '@/lib/transition'
 import {
   fileConfig,
   isAllowedMime,
@@ -30,6 +31,7 @@ import {
   writeUploadFile,
   projectUsedBytes,
 } from '@/lib/file-storage'
+import { pgNotify } from '@/lib/pg-notify'
 
 export const dynamic = 'force-dynamic'
 
@@ -142,16 +144,39 @@ export const POST = apiHandler(async (request: NextRequest, context: RouteContex
           data: { fileId: file.id, userId: user.userId, action: 'UPLOAD' },
         })
 
-        await tx.fileRequirement.update({
-          where: { id },
-          data: { status: 'SUBMITTED' },
+        // ★ DataFlow V2：状态走统一入口（WAITING/REJECTED→SUBMITTED 白名单 + 全履历）
+        await transitionEntity(tx, {
+          entityType: 'FileRequirement',
+          entityId: id,
+          to: 'SUBMITTED',
+          actorId: user.userId,
+          activityAction: 'file.submit',
+          reason: `提交第 v${version} 版文件`,
+          meta: { version, fileId: file.id },
         })
 
         // 催办闭环（2026-08-22）：被催人提交后，相关 ACTIVE 催办置 DONE
-        await tx.urgeRecord.updateMany({
+        //（DataFlow V2：逐条走白名单留痕，再批量补 doneAt）
+        const activeUrges = await tx.urgeRecord.findMany({
           where: { requirementId: id, targetUserId: user.userId, status: 'ACTIVE' },
-          data: { status: 'DONE', doneAt: new Date() },
+          select: { id: true },
         })
+        for (const u of activeUrges) {
+          await transitionEntity(tx, {
+            entityType: 'UrgeRecord',
+            entityId: u.id,
+            to: 'DONE',
+            actorId: user.userId,
+            reason: '被催人已提交交付物（催办闭环）',
+            meta: { requirementId: id, fileId: file.id },
+          })
+        }
+        if (activeUrges.length > 0) {
+          await tx.urgeRecord.updateMany({
+            where: { id: { in: activeUrges.map((u) => u.id) } },
+            data: { doneAt: new Date() },
+          })
+        }
 
         // ── reviewer 通知并入事务（P2-1 修复：文件提交-通知原子，PG NOTIFY 事务内投递、回滚不发出） ──
         // reviewer 运行时解析（reviewerId ?? 阶段负责人 ?? 项目 OWNER，§7.7）
@@ -205,13 +230,13 @@ export const POST = apiHandler(async (request: NextRequest, context: RouteContex
               },
             })
           }
-          await tx.$executeRaw`SELECT pg_notify('im_events', ${JSON.stringify({
+          await pgNotify(tx, {
             event: 'notify:push',
             userId: reviewerId,
             title: `文件待审核：${requirement.name}`,
             body: `${requirement.name} 已提交第 v${version} 版，请审核`,
             link: `/files?projectId=${requirement.projectId}&requirementId=${id}`,
-          })})`
+          })
         }
 
         return { file, version }

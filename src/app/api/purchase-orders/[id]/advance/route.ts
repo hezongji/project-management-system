@@ -8,6 +8,7 @@ import {
   notifyOrderAdvanced,
   recalcPaidAmount,
 } from "@/lib/purchase-workflow";
+import { transitionEntity, insertEntityTransition } from "@/lib/transition";
 import { emitEntityChanged } from "@/lib/entity-sync";
 import { z } from "zod";
 import type { Prisma } from "@prisma/client";
@@ -156,8 +157,9 @@ export const PATCH = apiHandler(
         const to = def.to;
         const now = new Date();
 
-        // 状态推进 + action 副作用
-        const updateData: Prisma.PurchaseOrderUpdateInput = { status: to };
+        // 状态推进 + action 副作用（★ DataFlow V2：status 不直写，统一走 transitionEntity；
+        // 此处 updateData 仅承载派生字段，白名单校验由 transitionEntity 兜底）
+        const updateData: Prisma.PurchaseOrderUpdateInput = {};
 
         // 合同处理
         if (body.action === "START_CONTRACT") {
@@ -208,18 +210,27 @@ export const PATCH = apiHandler(
                     fileId: c.fileId ?? undefined,
                   }
                 : {}),
-              status: "CONFIRMED",
               confirmedAt: now,
               confirmedById: user.userId,
             },
+          });
+          // ★ 合同 PENDING→CONFIRMED 走统一入口（DataFlow V2）
+          await transitionEntity(tx, {
+            entityType: "PurchaseContract",
+            entityId: order.contract.id,
+            to: "CONFIRMED",
+            actorId: user.userId,
+            activityAction: "purchase-contract.confirm",
+            reason: body.remark ?? "采购确认合同与价格",
+            meta: { orderId: order.id, orderCode: order.code, action: body.action },
           });
         }
         if (body.action === "PLACE_ORDER") {
           updateData.orderDate = now;
         }
         if (body.action === "MARK_PREPARING" && body.payment) {
-          // 同时登记付款流水
-          await tx.purchasePayment.create({
+          // 同时登记付款流水（创建即 PAID：初始态留痕 source=API 由 create 后补 transition 记录）
+          const payment = await tx.purchasePayment.create({
             data: {
               orderId: order.id,
               type: body.payment.type,
@@ -233,6 +244,25 @@ export const PATCH = apiHandler(
               remark: body.payment.remark ?? null,
             },
           });
+          // ★ 初始态留痕（PLANNED→PAID 一条链，verify 门禁可追金额闭环起源）
+          await insertEntityTransition(tx, {
+            entityType: "PurchasePayment",
+            entityId: payment.id,
+            field: "status",
+            fromValue: "PLANNED",
+            toValue: "PAID",
+            projectId: order.projectId,
+            actorId: user.userId,
+            reason:
+              body.payment.remark ??
+              `登记付款（${body.payment.type === "REFUND" ? "退款" : "付款"}）`,
+            source: "API",
+            meta: {
+              orderId: order.id,
+              amount: body.payment.amount,
+              type: body.payment.type,
+            } as Prisma.InputJsonValue,
+          });
           await recalcPaidAmount(tx, order.id);
         }
         if (body.action === "MARK_SHIPPED") {
@@ -243,7 +273,17 @@ export const PATCH = apiHandler(
           if (order.contract) {
             await tx.purchaseContract.update({
               where: { id: order.contract.id },
-              data: { status: "VOIDED", voidReason: body.remark ?? null },
+              data: { voidReason: body.remark ?? null },
+            });
+            // ★ 合同作废走统一入口（DataFlow V2；VOIDED 需 reason，CANCEL 的 remark 即原因）
+            await transitionEntity(tx, {
+              entityType: "PurchaseContract",
+              entityId: order.contract.id,
+              to: "VOIDED",
+              actorId: user.userId,
+              activityAction: "purchase-contract.void",
+              reason: body.remark ?? "订单取消，合同作废",
+              meta: { orderId: order.id, orderCode: order.code, action: body.action },
             });
           }
           if (body.remark) updateData.remark = body.remark;
@@ -255,6 +295,21 @@ export const PATCH = apiHandler(
         const updated = await tx.purchaseOrder.update({
           where: { id: order.id },
           data: updateData,
+        });
+
+        // ★ 订单状态推进统一入口（DataFlow V2：白名单已在入口校验过，此处兜底留痕；
+        // 并发重校后 from→to 仍合法；幂等零写入）
+        await transitionEntity(tx, {
+          entityType: "PurchaseOrder",
+          entityId: order.id,
+          to,
+          actorId: user.userId,
+          activityAction: "purchase-order.advance",
+          reason:
+            body.remark ??
+            `采购推进：${ADVANCE_ACTIONS[body.action]?.label ?? body.action}`,
+          isAdmin: user.role === "ADMIN",
+          meta: { action: body.action, from },
         });
 
         // ★ 通知（事务内 pg_notify，回滚不发出）

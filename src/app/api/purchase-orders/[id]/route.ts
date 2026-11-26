@@ -21,6 +21,7 @@ import { assertDeletable, logDelete } from "@/lib/delete-helpers";
 import { emitEntityChanged } from "@/lib/entity-sync";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
+import { transitionEntity } from '@/lib/transition'
 
 export const dynamic = "force-dynamic";
 
@@ -345,8 +346,22 @@ export const DELETE = apiHandler<Ctx>(
               : null;
           await tx.supplierRequest.update({
             where: { id: sr.id },
-            data: { orderId: null, ...(reverted ? { status: reverted } : {}) },
+            data: { orderId: null },
           });
+          if (reverted) {
+            // ★ DataFlow V2：删除解链回退走统一入口（ORDERED→QUOTED/PUBLISHED 为回退语义，
+            // 白名单外 → 走 ADMIN 回退通道，reason 强制）
+            await transitionEntity(tx, {
+              entityType: "SupplierRequest",
+              entityId: sr.id,
+              to: reverted,
+              actorId: user.userId,
+              isAdmin: true, // 删除订单=ADMIN/采购管理操作，允许回退
+              activityAction: "supplier-request.revert",
+              reason: `采购订单 ${existing.code} 删除，任务解链回退`,
+              meta: { via: "DELETE /api/purchase-orders/:id", orderId: existing.id },
+            });
+          }
           srCodesReverted.push({ code: sr.code, to: reverted });
           srDetached = srDetached ? `${srDetached}, ${sr.code}` : sr.code;
         }

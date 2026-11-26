@@ -48,7 +48,7 @@ export const POST = apiHandler(
     // 数据同步根治（WP6）：任务回滚成功 → 广播 entity:changed
     await emitEntityChanged("task", id);
 
-    const linkage = await onTaskChanged(id).catch(() => null);
+    const linkage = await onTaskChanged(id, { actorId: user.userId }).catch(() => null);
 
     return ok(
       {

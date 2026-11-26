@@ -42,6 +42,8 @@
 import { prisma } from './prisma'
 import { Prisma } from '@prisma/client'
 import type { FileStatusFm, NotifType, FileAccessAction } from '@prisma/client'
+import { transitionEntity } from './transition'
+import { pgNotify } from '@/lib/pg-notify'
 
 // ───────────────────────────── 业务错误 ─────────────────────────────
 
@@ -161,13 +163,13 @@ async function pushNotify(
   body: string,
   link: string,
 ): Promise<void> {
-  await tx.$executeRaw`SELECT pg_notify('im_events', ${JSON.stringify({
+  await pgNotify(tx, {
     event: 'notify:push',
     userId,
     title,
     body,
     link,
-  })})`
+  })
 }
 
 /**
@@ -253,13 +255,17 @@ export async function approveRequirement(
         'CONFLICT',
       )
     }
-    await tx.fileRequirement.update({
-      where: { id: requirementId },
-      data: { status: 'APPROVED' },
+    await transitionEntity(tx, {
+      entityType: 'FileRequirement',
+      entityId: requirementId,
+      to: 'APPROVED',
+      actorId: userId,
+      activityAction: 'file.approve',
+      reason: comment || '审核通过',
+      meta: { name: req.name, code: req.code },
     })
     const logCreated = await logAccess(tx, req, userId, 'APPROVE')
     const notifiedUserIds = await notifyOwner(tx, req, 'APPROVED', comment)
-    await logActivity(tx, req, userId, 'file.approve', req.status, 'APPROVED', comment)
     return {
       requirementId,
       name: req.name,
@@ -289,13 +295,17 @@ export async function rejectRequirement(
         'CONFLICT',
       )
     }
-    await tx.fileRequirement.update({
-      where: { id: requirementId },
-      data: { status: 'REJECTED' },
+    await transitionEntity(tx, {
+      entityType: 'FileRequirement',
+      entityId: requirementId,
+      to: 'REJECTED',
+      actorId: userId,
+      activityAction: 'file.reject',
+      reason: comment || '审核驳回（未填写意见）',
+      meta: { name: req.name, code: req.code },
     })
     const logCreated = await logAccess(tx, req, userId, 'REJECT')
     const notifiedUserIds = await notifyOwner(tx, req, 'REJECTED', comment)
-    await logActivity(tx, req, userId, 'file.reject', req.status, 'REJECTED', comment)
     return {
       requirementId,
       name: req.name,
@@ -323,9 +333,17 @@ export async function markRequirementNA(
     }
     await tx.fileRequirement.update({
       where: { id: requirementId },
-      data: { status: 'NA', remark: reason },
+      data: { remark: reason },
     })
-    await logActivity(tx, req, userId, 'file.na', req.status, 'NA', reason)
+    await transitionEntity(tx, {
+      entityType: 'FileRequirement',
+      entityId: requirementId,
+      to: 'NA',
+      actorId: userId,
+      activityAction: 'file.na',
+      reason,
+      meta: { name: req.name, code: req.code },
+    })
     return {
       requirementId,
       name: req.name,
@@ -353,10 +371,18 @@ export async function obsoleteRequirement(
     }
     await tx.fileRequirement.update({
       where: { id: requirementId },
-      data: { status: 'OBSOLETED', remark: reason },
+      data: { remark: reason },
     })
     const logCreated = await logAccess(tx, req, userId, 'OBSOLETE')
-    await logActivity(tx, req, userId, 'file.obsolete', req.status, 'OBSOLETED', reason)
+    await transitionEntity(tx, {
+      entityType: 'FileRequirement',
+      entityId: requirementId,
+      to: 'OBSOLETED',
+      actorId: userId,
+      activityAction: 'file.obsolete',
+      reason,
+      meta: { name: req.name, code: req.code },
+    })
     return {
       requirementId,
       name: req.name,

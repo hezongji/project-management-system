@@ -40,6 +40,8 @@
 import { prisma } from './prisma'
 import { Prisma } from '@prisma/client'
 import type { Phase, Project } from '@prisma/client'
+import { transitionEntity } from './transition'
+import { pgNotify } from '@/lib/pg-notify'
 
 // ───────────────────────────── 引擎错误 ─────────────────────────────
 
@@ -99,6 +101,30 @@ interface DeliverableDef {
   required?: boolean
   purpose?: string
   scope?: 'PUBLIC' | 'RESTRICTED' | 'PRIVATE'
+}
+
+/**
+ * deliverables Json 列运行时解析（零断言，含形态防御）：
+ * 非数组/条目非对象/无 name 字符串 → 剔除；脏数据降级为空数组，不阻断实例化。
+ */
+function parseDeliverables(value: Prisma.JsonValue): DeliverableDef[] {
+  if (!Array.isArray(value)) return []
+  const out: DeliverableDef[] = []
+  for (const item of value) {
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) continue
+    const name = 'name' in item ? item.name : undefined
+    if (typeof name !== 'string' || name.trim() === '') continue
+    const required = 'required' in item ? item.required : undefined
+    const purpose = 'purpose' in item ? item.purpose : undefined
+    const scope = 'scope' in item ? item.scope : undefined
+    out.push({
+      name,
+      ...(typeof required === 'boolean' ? { required } : {}),
+      ...(typeof purpose === 'string' ? { purpose } : {}),
+      ...(scope === 'PUBLIC' || scope === 'RESTRICTED' || scope === 'PRIVATE' ? { scope } : {}),
+    })
+  }
+  return out
 }
 
 /** 实例化结果 */
@@ -406,9 +432,8 @@ export async function instantiateProject(
       for (const stage of template.stages) {
         const override = overrideByOrder.get(stage.order)
         if (override?.skip) continue // 跳过的阶段不生成目录与条目
-        const deliverables = Array.isArray(stage.deliverables)
-          ? (stage.deliverables as unknown as DeliverableDef[])
-          : []
+        // Json 列运行时解析（含形态防御，替代 as 断言：脏数据降级为空数组）
+        const deliverables = parseDeliverables(stage.deliverables)
         if (deliverables.length === 0) continue
 
         const code = phaseCodeOf(stage.order)
@@ -570,7 +595,7 @@ export async function instantiateProject(
 
       // PG NOTIFY（§9.4）：事务提交时投递；回滚不发出
       // ① conv:created：被拉入新会话（im-server 按成员房间分发）
-      await tx.$executeRaw`SELECT pg_notify('im_events', ${JSON.stringify({
+      await pgNotify(tx, {
         event: 'conv:created',
         conversation: {
           id: conversation.id,
@@ -580,12 +605,12 @@ export async function instantiateProject(
           createdBy: userId,
           members: allMembers.map((m) => ({ userId: m.userId })),
         },
-      })})`
+      })
       // ② message:new：欢迎消息广播（im-server 拉最新一条广播到会话房间）
-      await tx.$executeRaw`SELECT pg_notify('im_events', ${JSON.stringify({
+      await pgNotify(tx, {
         event: 'message:new',
         conversationId: conversation.id,
-      })})`
+      })
 
       return {
         project,
@@ -610,8 +635,14 @@ export async function instantiateProject(
  *   2. 全部任务 DONE（CANCELLED 剔除分母）+ checklist 全勾 → Phase DONE + actualEnd
  *   3. Phase → DONE 时，对该阶段 WAITING 文件条目生成催办待办 + IM notify:push
  *   4. progress 回写（DONE 任务占比 → Phase.progress）
+ *
+ * DataFlow V2：联动产生的 Phase 状态变更统一走 transitionEntity
+ * （source=LINKAGE，EntityTransition 全履约留痕）；actorId 传触发用户。
  */
-export async function onTaskChanged(taskId: string): Promise<TaskLinkageResult> {
+export async function onTaskChanged(
+  taskId: string,
+  opts: { actorId?: string } = {},
+): Promise<TaskLinkageResult> {
   return prisma.$transaction(
     async (tx) => {
       const task = await tx.task.findUnique({
@@ -646,6 +677,8 @@ export async function onTaskChanged(taskId: string): Promise<TaskLinkageResult> 
       const prevStatus = phase.status
       const data: Prisma.PhaseUpdateInput = {}
       let toDone = false
+      // ★ DataFlow V2：联动目标状态（不再直写 data.status，统一走 transitionEntity）
+      let linkageTo: 'IN_PROGRESS' | 'DONE' | null = null
 
       // 规则 4：progress = DONE 任务完成率
       // DONE/SKIPPED 阶段的进度由操作人员确认（PATCH 置 100/保持），
@@ -662,7 +695,7 @@ export async function onTaskChanged(taskId: string): Promise<TaskLinkageResult> 
         startedCount > 0 &&
         (phase.status === 'NOT_STARTED' || phase.status === 'PAUSED')
       ) {
-        data.status = 'IN_PROGRESS'
+        linkageTo = 'IN_PROGRESS'
         data.actualStart = phase.actualStart ?? new Date()
       }
 
@@ -675,7 +708,7 @@ export async function onTaskChanged(taskId: string): Promise<TaskLinkageResult> 
         phase.status !== 'DONE' &&
         phase.status !== 'SKIPPED'
       ) {
-        data.status = 'DONE'
+        linkageTo = 'DONE' // 规则 2 优先于规则 1（全部完成即终态）
         data.actualEnd = new Date()
         data.actualStart = phase.actualStart ?? new Date()
         toDone = true
@@ -684,6 +717,21 @@ export async function onTaskChanged(taskId: string): Promise<TaskLinkageResult> 
       let updated = phase
       if (Object.keys(data).length > 0) {
         updated = await tx.phase.update({ where: { id: phase.id }, data })
+      }
+      if (linkageTo && linkageTo !== prevStatus) {
+        const t = await transitionEntity(tx, {
+          entityType: 'Phase',
+          entityId: phase.id,
+          to: linkageTo,
+          actorId: opts.actorId ?? 'SYSTEM',
+          source: 'LINKAGE',
+          reason:
+            linkageTo === 'DONE'
+              ? `阶段全部任务完成（联动规则 2，触发任务 ${taskId}）`
+              : `阶段子任务开始（联动规则 1，触发任务 ${taskId}）`,
+          meta: { rule: linkageTo === 'DONE' ? 2 : 1, triggerTaskId: taskId },
+        })
+        if (t.changed) updated = { ...updated, status: linkageTo } as typeof phase
       }
       const phaseStatusChanged = updated.status !== prevStatus
 
@@ -785,13 +833,13 @@ export async function remindWaitingRequirements(
       },
     })
     notifiedUserIds.push(target)
-    await tx.$executeRaw`SELECT pg_notify('im_events', ${JSON.stringify({
+    await pgNotify(tx, {
       event: 'notify:push',
       userId: target,
       title: `文件催办：${req.name}`,
       body: `项目 ${project?.code ?? ''} 阶段「${phase.name}」已完成，请尽快提交「${req.name}」`,
       link: `/files?projectId=${projectId}&requirementId=${req.id}`,
-    })})`
+    })
   }
   return { todosCreated: notifiedUserIds.length, notifiedUserIds }
 }
@@ -903,13 +951,13 @@ export async function urgeRequirements(
       },
     })
     notifiedUserIds.push(target)
-    await tx.$executeRaw`SELECT pg_notify('im_events', ${JSON.stringify({
+    await pgNotify(tx, {
       event: 'notify:push',
       userId: target,
       title: `文件催办：${req.name}`,
       body: `项目 ${project?.code ?? ''} 中「${req.name}」尚未提交，请尽快上传`,
       link: `/files?projectId=${projectId}&requirementId=${req.id}`,
-    })})`
+    })
   }
   return { notifiedUserIds }
 }

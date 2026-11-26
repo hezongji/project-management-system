@@ -22,6 +22,7 @@ import { logDelete } from "@/lib/delete-helpers";
 import { emitEntityChanged } from "@/lib/entity-sync";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
+import { transitionEntity } from '@/lib/transition'
 
 export const dynamic = "force-dynamic";
 
@@ -125,6 +126,7 @@ export const PATCH = apiHandler<Ctx>(
       }
     }
 
+    let toStatus: string | null = null; // ★ DataFlow V2：状态目标（统一走 transitionEntity）
     if (body.action) {
       if (!isPurchaser) throw ApiError.forbidden("仅采购部可操作采购需求流转");
 
@@ -132,7 +134,7 @@ export const PATCH = apiHandler<Ctx>(
         case "publish": {
           if (existing.status !== "DRAFT")
             throw ApiError.badRequest("仅草稿状态可发布");
-          data.status = "PUBLISHED";
+          toStatus = "PUBLISHED";
           break;
         }
         case "quote": {
@@ -143,7 +145,7 @@ export const PATCH = apiHandler<Ctx>(
           }
           if (body.quoteAmount === undefined)
             throw ApiError.badRequest("报价必须填写金额");
-          data.status = "QUOTED";
+          toStatus = "QUOTED";
           data.quoteAmount = body.quoteAmount;
           data.quoteNote = body.quoteNote ?? null;
           data.quotedAt = new Date();
@@ -217,7 +219,7 @@ export const PATCH = apiHandler<Ctx>(
             }
             data.orderId = body.orderId;
           }
-          data.status = "ORDERED";
+          toStatus = "ORDERED";
           break;
         }
         case "cancel": {
@@ -227,7 +229,7 @@ export const PATCH = apiHandler<Ctx>(
           ) {
             throw ApiError.badRequest(`当前状态 ${existing.status} 不可取消`);
           }
-          data.status = "CANCELLED";
+          toStatus = "CANCELLED";
           break;
         }
       }
@@ -236,6 +238,21 @@ export const PATCH = apiHandler<Ctx>(
     const updated = await prisma.$transaction(
       async (tx: Prisma.TransactionClient) => {
         await tx.supplierRequest.update({ where: { id: existing.id }, data });
+        if (toStatus && toStatus !== existing.status) {
+          await transitionEntity(tx, {
+            entityType: "SupplierRequest",
+            entityId: existing.id,
+            to: toStatus,
+            actorId: user.userId,
+            isAdmin: user.role === "ADMIN",
+            activityAction: `supplier-request.${body.action}`,
+            reason:
+              body.action === "cancel"
+                ? "采购任务取消"
+                : `采购任务流转：${body.action}`,
+            meta: { via: "PATCH /api/supplier-requests/:id" },
+          });
+        }
         return tx.supplierRequest.findUnique({
           where: { id: existing.id },
           include: {

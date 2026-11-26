@@ -11,19 +11,18 @@
 import { prisma } from '@/lib/prisma'
 import { getUserDeptName, isPurchaseDept } from '@/lib/data-visibility'
 import type { Prisma, PurchaseOrderStatus } from '@prisma/client'
+import { pgNotify } from '@/lib/pg-notify'
 
-/** ★ 状态转换白名单（方案 §3.4，代码常量不引工作流引擎） */
-export const ORDER_TRANSITIONS: Record<PurchaseOrderStatus, PurchaseOrderStatus[]> = {
-  DRAFT: ['CONTRACT_PENDING', 'CANCELLED'],
-  CONTRACT_PENDING: ['CONFIRMED', 'CANCELLED'],
-  CONFIRMED: ['ORDERED', 'CANCELLED'],
-  ORDERED: ['PREPARING', 'CANCELLED'],
-  PREPARING: ['SHIPPED', 'CANCELLED'],
-  SHIPPED: ['PARTIAL', 'CANCELLED'],
-  PARTIAL: ['COMPLETED', 'CANCELLED'],
-  COMPLETED: [],
-  CANCELLED: [],
-}
+/**
+ * ★ 状态转换白名单——单一事实源在 state-machine.TRANSITIONS.PurchaseOrder
+ * （DataFlow V2：到货直收齐 ORDERED/PREPARING→PARTIAL/COMPLETED、SHIPPED→COMPLETED
+ * 已并入；本导出保留旧引用面，一致性由 state-machine.test.ts 强制同步测试兜底）
+ */
+import { TRANSITIONS } from './state-machine'
+export const ORDER_TRANSITIONS = TRANSITIONS.PurchaseOrder as Record<
+  PurchaseOrderStatus,
+  PurchaseOrderStatus[]
+>
 
 /** 状态显示元数据（前端标签条用，后端校验参考） */
 export const ORDER_STATUS_META: Record<PurchaseOrderStatus, { label: string; order: number }> = {
@@ -130,13 +129,13 @@ export async function notifyOrderAdvanced(
     await tx.notification.create({
       data: { userId, type: 'PURCHASE_STATUS_CHANGED', title, body, link },
     })
-    await tx.$executeRaw`SELECT pg_notify('im_events', ${JSON.stringify({
+    await pgNotify(tx, {
       event: 'notify:push',
       userId,
       title,
       body,
       link,
-    })})`
+    })
   }
 }
 

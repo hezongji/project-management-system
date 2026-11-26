@@ -5,6 +5,7 @@ import { nextPurchaseOrderCode } from '@/lib/purchase-codes'
 import { orderNotifyTargets } from '@/lib/purchase-workflow'
 import { Prisma, type PurchaseCategory } from '@prisma/client'
 import { z } from 'zod'
+import { transitionEntity } from '@/lib/transition'
 
 /**
  * /api/purchase-requests/ai-import —— ★ 2026-08-25 AI 工作台导入（采购模块重构）
@@ -322,7 +323,17 @@ export const POST = apiHandler(async (request: NextRequest) => {
         for (const s of fullSrs) {
           await tx.supplierRequest.update({
             where: { id: s.id },
-            data: { orderId: order.id, status: 'ORDERED' },
+            data: { orderId: order.id },
+          })
+          await transitionEntity(tx, {
+            entityType: 'SupplierRequest',
+            entityId: s.id,
+            to: 'ORDERED',
+            actorId: user.userId,
+            isAdmin: user.role === 'ADMIN',
+            activityAction: 'supplier-request.order',
+            reason: `AI 导入合并生成采购订单 ${order.code}`,
+            meta: { orderId: order.id, orderCode: order.code },
           })
         }
         orders.push({

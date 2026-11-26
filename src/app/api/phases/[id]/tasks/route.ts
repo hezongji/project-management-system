@@ -115,7 +115,7 @@ export const POST = apiHandler(async (request: NextRequest, context: RouteContex
   })
 
   // 新任务改变阶段任务分母 → 状态机联动（§7.5）
-  const linkage = await onTaskChanged(task.id).catch(() => null)
+  const linkage = await onTaskChanged(task.id, { actorId: user.userId }).catch(() => null)
 
   // P2-2 通知集成：阶段下任务创建 → 企业微信/钉钉 webhook（fire-and-forget，失败绝不影响主流程）
   void notifyTaskCreated({

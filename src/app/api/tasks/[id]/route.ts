@@ -24,6 +24,7 @@ import {
 import { requireCan, permsOf, invalidatePerms } from "@/lib/permission";
 import { visibleTaskFilter } from "@/lib/data-visibility";
 import { onTaskChanged, EngineError } from "@/lib/phase-engine";
+import { transitionEntity } from "@/lib/transition";
 import { ensureTaskTodo } from "@/lib/todo-service";
 import {
   notifyTaskStatusChanged,
@@ -126,6 +127,7 @@ const patchSchema = z.object({
   status: z
     .enum(["TODO", "IN_PROGRESS", "REVIEW", "DONE", "CANCELLED"])
     .optional(),
+  reason: z.string().max(500, "变更原因不能超过 500 字").optional(),
   priority: z.enum(["LOW", "MEDIUM", "HIGH", "URGENT"]).optional(),
   assigneeId: z.string().nullable().optional(),
   dueDate: dateStr.nullable().optional(),
@@ -210,7 +212,7 @@ export const PATCH = apiHandler(
       const data: Prisma.TaskUpdateInput = {};
       if (body.title !== undefined) data.title = body.title;
       if (body.description !== undefined) data.description = body.description;
-      if (body.status !== undefined) data.status = body.status;
+      // ★ status 不再直改——统一走 transitionEntity 白名单入口（DataFlow V2）
       if (body.priority !== undefined) data.priority = body.priority;
       if (body.assigneeId !== undefined) {
         data.assignee = body.assigneeId
@@ -240,6 +242,20 @@ export const PATCH = apiHandler(
 
       const updated = await tx.task.update({ where: { id: task.id }, data });
 
+      // ★ 状态变更唯一合法入口：白名单校验 + EntityTransition 全履历 + ActivityLog
+      //（DataFlow V2；幂等：未变化时不产生任何写入）
+      if (body.status !== undefined && body.status !== task.status) {
+        await transitionEntity(tx, {
+          entityType: "Task",
+          entityId: task.id,
+          to: body.status,
+          actorId: user.userId,
+          isAdmin: user.role === "ADMIN",
+          reason: body.reason,
+          meta: { via: "PATCH /api/tasks/:id" },
+        });
+      }
+
       // 审计（20260908 修复 W7-P2-2）：任务级写操作原先不落 ActivityLog，
       // 排查「谁把任务改成 DONE」只能靠 Notification；此处补最小审计链
       await tx.activityLog.create({
@@ -251,6 +267,7 @@ export const PATCH = apiHandler(
             taskId: task.id,
             title: updated.title,
             changed: Object.keys(data),
+            // SAFETY: 纯可序列化对象（字符串/字符串数组），满足 Prisma.InputJsonValue 结构
           } as unknown as Prisma.InputJsonValue,
         },
       });
@@ -312,7 +329,7 @@ export const PATCH = apiHandler(
     }
 
     // 任务状态/字段变更 → 阶段状态机联动（§7.5）
-    const linkage = await onTaskChanged(id).catch(() => null);
+    const linkage = await onTaskChanged(id, { actorId: user.userId }).catch(() => null);
 
     return ok(
       { ...(await buildDetail(id, user.userId)), _linkage: linkage },
@@ -360,11 +377,17 @@ export const DELETE = apiHandler(
 
     // 先置 CANCELLED 触发阶段状态机重算（避免删除后分母突变），再物理删除
     if (task.status !== "CANCELLED") {
-      await prisma.task.update({
-        where: { id },
-        data: { status: "CANCELLED" },
+      // ★ DataFlow V2：删除前置取消走统一入口（白名单 + 全履历；CANCELLED 需 reason）
+      await transitionEntity(prisma, {
+        entityType: "Task",
+        entityId: id,
+        to: "CANCELLED",
+        actorId: user.userId,
+        isAdmin: user.role === "ADMIN",
+        reason: "删除任务前置取消（防阶段分母突变）",
+        meta: { via: "DELETE /api/tasks/:id" },
       });
-      await onTaskChanged(id).catch(() => null);
+      await onTaskChanged(id, { actorId: user.userId }).catch(() => null);
     }
     // QA-B4c bug③：TASK 源待办 sourceId 无 FK，与任务删除同事务显式清理，防孤儿待办（点开 404）
     await prisma.$transaction([
@@ -377,7 +400,10 @@ export const DELETE = apiHandler(
           projectId: task.projectId,
           userId: user.userId,
           action: "task.delete",
-          detail: { taskId: id } as unknown as Prisma.InputJsonValue,
+          detail: {
+            taskId: id,
+            // SAFETY: 纯字符串字段，可安全序列化为 Prisma.InputJsonValue
+          } as unknown as Prisma.InputJsonValue,
         },
       }),
       prisma.task.delete({ where: { id } }),

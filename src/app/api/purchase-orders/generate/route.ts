@@ -6,6 +6,7 @@ import { nextPurchaseOrderCode } from '@/lib/purchase-codes'
 import { orderNotifyTargets } from '@/lib/purchase-workflow'
 import type { Prisma, PurchaseCategory } from '@prisma/client'
 import { z } from 'zod'
+import { transitionEntity } from '@/lib/transition'
 
 /**
  * /api/purchase-orders/generate —— ★ 2026-08-25 按供应商归单引擎（采购模块重构核心）
@@ -153,7 +154,17 @@ export const POST = apiHandler(async (request: NextRequest) => {
         for (const g of group) {
           await tx.supplierRequest.update({
             where: { id: g.id },
-            data: { orderId: order.id, status: 'ORDERED' },
+            data: { orderId: order.id },
+          })
+          await transitionEntity(tx, {
+            entityType: 'SupplierRequest',
+            entityId: g.id,
+            to: 'ORDERED',
+            actorId: user.userId,
+            isAdmin: user.role === 'ADMIN',
+            activityAction: 'supplier-request.order',
+            reason: `合并生成采购订单 ${order.code}`,
+            meta: { orderId: order.id, orderCode: order.code },
           })
         }
 

@@ -6,6 +6,7 @@ import { orderNotifyTargets } from "@/lib/purchase-workflow";
 import { emitEntityChanged } from "@/lib/entity-sync";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
+import { transitionEntity } from '@/lib/transition'
 
 /**
  * /api/goods-arrivals/[id]/confirm —— ★ V3 收货人确认收货（2026-08-22，工作流第⑧步）
@@ -70,14 +71,27 @@ export const POST = apiHandler(
             confirmedAt: new Date(),
             proofNote: body.proofNote ?? null,
             ...(body.remark ? { remark: body.remark } : {}),
-            // 明细存在破损/拒收 → PARTIAL；否则 RECEIVED
-            status:
-              arrival.status === "REJECTED"
-                ? "REJECTED"
-                : arrival.status === "PARTIAL"
-                  ? "PARTIAL"
-                  : "RECEIVED",
           },
+        });
+
+        // ★ DataFlow V2：到货确认状态走统一入口（PENDING→RECEIVED/PARTIAL/REJECTED）
+        await transitionEntity(tx, {
+          entityType: "GoodsArrival",
+          entityId: arrival.id,
+          to:
+            arrival.status === "REJECTED"
+              ? "REJECTED"
+              : arrival.status === "PARTIAL"
+                ? "PARTIAL"
+                : "RECEIVED",
+          actorId: user.userId,
+          isAdmin: user.role === "ADMIN",
+          activityAction: "goods-arrival.confirm",
+          reason:
+            body.proofNote ??
+            body.remark ??
+            `确认收货（${arrival.status === "PARTIAL" ? "部分到货保留" : "全部合格到齐"}）`,
+          meta: { orderId: arrival.orderId, via: "confirm" },
         });
 
         // 订单状态推进：全部收齐 → COMPLETED；部分 → PARTIAL
@@ -97,9 +111,17 @@ export const POST = apiHandler(
           order.status !== "COMPLETED" &&
           order.status !== "CANCELLED"
         ) {
-          await tx.purchaseOrder.update({
-            where: { id: arrival.orderId },
-            data: { status: allDone ? "COMPLETED" : "PARTIAL" },
+          await transitionEntity(tx, {
+            entityType: "PurchaseOrder",
+            entityId: arrival.orderId,
+            to: allDone ? "COMPLETED" : "PARTIAL",
+            actorId: user.userId,
+            isAdmin: user.role === "ADMIN",
+            activityAction: "purchase-order.advance",
+            reason: allDone
+              ? "到货确认：全部收齐"
+              : "到货确认：部分到货",
+            meta: { via: "goods-arrivals/[id]/confirm", arrivalId: arrival.id },
           });
         }
 

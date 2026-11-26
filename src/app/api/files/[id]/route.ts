@@ -11,6 +11,7 @@ import { apiHandler, ok, requireAuth, ApiError } from "@/lib/api-helpers";
 import { requireCan } from "@/lib/permission";
 import { logDelete } from "@/lib/delete-helpers";
 import { resolveStoredFile } from "@/lib/file-storage";
+import { transitionEntity } from "@/lib/transition";
 import { emitEntityChanged } from "@/lib/entity-sync";
 
 export const dynamic = "force-dynamic";
@@ -174,9 +175,14 @@ export const DELETE = apiHandler(
           where: { requirementId: file.requirementId },
         });
         if (remaining === 0) {
-          await tx.fileRequirement.update({
-            where: { id: file.requirementId },
-            data: { status: "WAITING" },
+          // ★ DataFlow V2：一致性回退走统一入口（SUBMITTED→WAITING 白名单 + 全履历）
+          await transitionEntity(tx, {
+            entityType: "FileRequirement",
+            entityId: file.requirementId,
+            to: "WAITING",
+            actorId: user.userId,
+            activityAction: "file.rollback-waiting",
+            reason: "提交的文件已全部删除，条目回退待提交",
           });
         }
       }

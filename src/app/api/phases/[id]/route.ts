@@ -47,6 +47,7 @@ import {
   canMarkPhaseDone,
   remindWaitingRequirements,
 } from "@/lib/phase-engine";
+import { transitionEntity } from "@/lib/transition";
 
 export const dynamic = "force-dynamic";
 
@@ -59,6 +60,7 @@ const patchSchema = z.object({
   status: z
     .enum(["NOT_STARTED", "IN_PROGRESS", "DONE", "PAUSED", "SKIPPED"])
     .optional(),
+  reason: z.string().max(500, "变更原因不能超过 500 字").optional(),
   ownerId: z.string().trim().min(1).nullable().optional(),
   plannedStart: dateStr.nullable().optional(),
   plannedEnd: dateStr.nullable().optional(),
@@ -369,7 +371,8 @@ export const PATCH = apiHandler<Ctx>(
     const data: Record<string, unknown> = {};
     const detail: Record<string, [unknown, unknown]> = {};
     if (body.status !== undefined) {
-      data.status = body.status;
+      // ★ status 本身不再直改——统一走 transitionEntity（DataFlow V2）；
+      // 此处仅维护与状态伴生的派生字段（actualEnd/actualStart/progress）
       if (body.status === "DONE" && phase.status !== "DONE") {
         data.actualEnd = new Date();
         data.actualStart = phase.actualStart ?? new Date();
@@ -448,6 +451,19 @@ export const PATCH = apiHandler<Ctx>(
         data,
         include: { owner: { select: { id: true, name: true, avatar: true } } },
       });
+      // ★ 状态变更唯一合法入口：白名单 + EntityTransition 全履历 + ActivityLog
+      //（DataFlow V2；幂等：未变化时零写入）
+      if (body.status !== undefined && body.status !== phase.status) {
+        await transitionEntity(tx, {
+          entityType: "Phase",
+          entityId: id,
+          to: body.status,
+          actorId: user.userId,
+          isAdmin: user.role === "ADMIN",
+          reason: body.reason,
+          meta: { via: "PATCH /api/phases/:id" },
+        });
+      }
       // 置 DONE → 催办该阶段 WAITING 文件条目（§7.5 规则 3）
       let todosCreated = 0;
       if (toDone) {
@@ -467,6 +483,7 @@ export const PATCH = apiHandler<Ctx>(
             phaseId: phase.id,
             phaseCode: phase.code,
             ...(toDone ? { ...detail, todosCreated } : detail),
+            // SAFETY: 字符串/数字/元组组成的可序列化对象，满足 Prisma.InputJsonValue 结构
           } as unknown as Prisma.InputJsonValue,
         },
       });

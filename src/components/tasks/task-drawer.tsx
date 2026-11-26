@@ -243,7 +243,10 @@ export function TaskDrawer({
       return;
     setActionBusy(true);
     try {
-      await api.patch(`/tasks/${taskId}`, { status: "CANCELLED" });
+      await api.patch(`/tasks/${taskId}`, {
+        status: "CANCELLED",
+        reason: `手动取消（${user?.name ?? "用户"}，任务抽屉确认）`,
+      });
       toast({ description: "任务已取消" });
       invalidateLists();
       void refetch();

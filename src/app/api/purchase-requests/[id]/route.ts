@@ -20,6 +20,7 @@ import {
 import { emitEntityChanged } from "@/lib/entity-sync";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
+import { transitionEntity } from '@/lib/transition'
 
 export const dynamic = "force-dynamic";
 
@@ -127,6 +128,7 @@ export const PATCH = apiHandler<Ctx>(
     const isPurchaser = isPurchaseDept(deptName) || user.role === "ADMIN";
 
     const data: Record<string, unknown> = {};
+    let toStatus: string | null = null; // ★ DataFlow V2：状态目标（统一走 transitionEntity）
 
     if (body.action) {
       switch (body.action) {
@@ -136,8 +138,7 @@ export const PATCH = apiHandler<Ctx>(
           if (existing.status !== "DRAFT" && existing.status !== "REJECTED") {
             throw ApiError.badRequest(`当前状态 ${existing.status} 不可提交`);
           }
-          data.status = "SUBMITTED";
-          data.rejectReason = null;
+          toStatus = "SUBMITTED";
           break;
         }
         case "accept": {
@@ -145,7 +146,7 @@ export const PATCH = apiHandler<Ctx>(
           if (!isPurchaser) throw ApiError.forbidden("仅采购部可受理清单");
           if (existing.status !== "SUBMITTED")
             throw ApiError.badRequest("仅已提交状态可受理");
-          data.status = "PROCESSING";
+          toStatus = "PROCESSING";
           data.handlerId = user.userId;
           break;
         }
@@ -160,7 +161,7 @@ export const PATCH = apiHandler<Ctx>(
               `当前状态 ${existing.status} 不可标记分解`,
             );
           }
-          data.status = "DECOMPOSED";
+          toStatus = "DECOMPOSED";
           if (!existing.handlerId) data.handlerId = user.userId;
           break;
         }
@@ -172,7 +173,7 @@ export const PATCH = apiHandler<Ctx>(
           ) {
             throw ApiError.badRequest(`当前状态 ${existing.status} 不可完成`);
           }
-          data.status = "COMPLETED";
+          toStatus = "COMPLETED";
           break;
         }
         case "reject": {
@@ -186,7 +187,7 @@ export const PATCH = apiHandler<Ctx>(
             throw ApiError.badRequest(`当前状态 ${existing.status} 不可驳回`);
           }
           if (!body.rejectReason) throw ApiError.badRequest("驳回必须填写原因");
-          data.status = "REJECTED";
+          toStatus = "REJECTED";
           data.rejectReason = body.rejectReason;
           if (!existing.handlerId) data.handlerId = user.userId;
           break;
@@ -254,6 +255,21 @@ export const PATCH = apiHandler<Ctx>(
         }
         if (Object.keys(data).length > 0) {
           await tx.purchaseRequest.update({ where: { id: existing.id }, data });
+        }
+        if (toStatus && toStatus !== existing.status) {
+          await transitionEntity(tx, {
+            entityType: "PurchaseRequest",
+            entityId: existing.id,
+            to: toStatus,
+            actorId: user.userId,
+            isAdmin: user.role === "ADMIN",
+            activityAction: `purchase-request.${body.action}`,
+            reason:
+              body.action === "reject"
+                ? body.rejectReason
+                : `采购清单流转：${body.action}`,
+            meta: { via: "PATCH /api/purchase-requests/:id" },
+          });
         }
         return tx.purchaseRequest.findUnique({
           where: { id: existing.id },

@@ -108,7 +108,7 @@ export const POST = apiHandler(
     await emitEntityChanged("task", id);
 
     // status/assignee 变更 → 阶段状态机联动（§7.5）；失败不阻断修订本身
-    const linkage = await onTaskChanged(id).catch(() => null);
+    const linkage = await onTaskChanged(id, { actorId: user.userId }).catch(() => null);
 
     return created(
       {

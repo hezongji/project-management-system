@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { apiHandler, ok, requireAuth, ApiError } from "@/lib/api-helpers";
 import { getUserDeptName, isPurchaseDept } from "@/lib/data-visibility";
 import { emitEntityChanged } from "@/lib/entity-sync";
+import { transitionEntity } from "@/lib/transition";
 import { z } from "zod";
 
 /**
@@ -41,16 +42,32 @@ export const PATCH = apiHandler(
   if (!contract) throw ApiError.notFound("合同不存在");
   if (contract.status === "VOIDED") throw ApiError.badRequest("合同已作废");
 
-  const updated = await prisma.purchaseContract.update({
-   where: { id: id },
-   data:
-    body.action === "CONFIRM"
-     ? {
-        status: "CONFIRMED",
-        confirmedAt: new Date(),
-        confirmedById: user.userId,
-       }
-     : { status: "VOIDED", voidReason: body.voidReason ?? "未填原因" },
+  // ★ DataFlow V2：派生字段与状态变更同事务（status 走统一入口 + EntityTransition 全履历）
+  const updated = await prisma.$transaction(async (tx) => {
+    const u = await tx.purchaseContract.update({
+      where: { id: id },
+      data:
+        body.action === "CONFIRM"
+          ? { confirmedAt: new Date(), confirmedById: user.userId }
+          : { voidReason: body.voidReason ?? "未填原因" },
+    });
+    await transitionEntity(tx, {
+      entityType: "PurchaseContract",
+      entityId: id,
+      to: body.action === "CONFIRM" ? "CONFIRMED" : "VOIDED",
+      actorId: user.userId,
+      isAdmin: user.role === "ADMIN",
+      activityAction:
+        body.action === "CONFIRM"
+          ? "purchase-contract.confirm"
+          : "purchase-contract.void",
+      reason:
+        body.action === "CONFIRM"
+          ? "采购确认合同与价格"
+          : body.voidReason ?? "未填原因",
+      meta: { via: "PATCH /api/purchase-contracts/:id", action: body.action },
+    });
+    return tx.purchaseContract.findUniqueOrThrow({ where: { id: id } });
   });
 
   // 数据同步根治（WP6）：合同确认/作废成功 → 广播 entity:changed

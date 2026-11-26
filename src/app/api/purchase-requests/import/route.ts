@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma'
 import { Prisma, PurchaseCategory } from '@prisma/client'
 import { apiHandler, created, requireAuth, ApiError } from '@/lib/api-helpers'
 import { z } from 'zod'
+import { transitionEntity } from '@/lib/transition'
 
 /**
  * /api/purchase-requests/import —— ★ V3 Excel 清单导入 + 品牌汇总分解（2026-08-22，见 v3 方案 §5.3）
@@ -247,7 +248,17 @@ export const POST = apiHandler(async (request: NextRequest) => {
     if (srResults.length > 0) {
       await tx.purchaseRequest.update({
         where: { id: request.id },
-        data: { status: 'DECOMPOSED', handlerId: user.userId },
+        data: { handlerId: user.userId },
+      })
+      await transitionEntity(tx, {
+        entityType: 'PurchaseRequest',
+        entityId: request.id,
+        to: 'DECOMPOSED',
+        actorId: user.userId,
+        isAdmin: user.role === 'ADMIN',
+        activityAction: 'purchase-request.decompose',
+        reason: `导入即分解（${srResults.length} 个品牌任务）`,
+        meta: { via: 'POST /api/purchase-requests/import' },
       })
     }
 

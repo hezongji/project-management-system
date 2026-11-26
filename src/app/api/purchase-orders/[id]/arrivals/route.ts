@@ -18,6 +18,7 @@ import { requireCan } from "@/lib/permission";
 import { emitEntityChanged } from "@/lib/entity-sync";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
+import { transitionEntity } from '@/lib/transition'
 
 export const dynamic = "force-dynamic";
 
@@ -217,9 +218,16 @@ export const POST = apiHandler<Ctx>(
             ? "PARTIAL"
             : null;
         if (newStatus && newStatus !== order.status) {
-          await tx.purchaseOrder.update({
-            where: { id: order.id },
-            data: { status: newStatus },
+          await transitionEntity(tx, {
+            entityType: "PurchaseOrder",
+            entityId: order.id,
+            to: newStatus,
+            actorId: user.userId,
+            isAdmin: user.role === "ADMIN",
+            activityAction: "purchase-order.advance",
+            reason:
+              newStatus === "COMPLETED" ? "到货登记：全部收齐" : "到货登记：部分到货",
+            meta: { via: "purchase-orders/[id]/arrivals" },
           });
         }
 

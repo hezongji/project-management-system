@@ -15,6 +15,8 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { apiHandler, ok, requireAuth, ApiError } from "@/lib/api-helpers";
 import { emitEntityChanged } from "@/lib/entity-sync";
+import { transitionEntity } from "@/lib/transition";
+import { pgNotify } from "@/lib/pg-notify";
 
 export const dynamic = "force-dynamic";
 
@@ -95,9 +97,18 @@ export const PATCH = apiHandler(
         if (taskId) {
           // 优先：用 POST /issues 建任务时写入的 taskId 精确定位（避免同名任务误关/漏关）
           try {
+            await transitionEntity(tx, {
+              entityType: "Task",
+              entityId: taskId,
+              to: "DONE",
+              actorId: userId,
+              activityAction: "task.complete",
+              reason: "问题闭环：对应任务完成（issue resolve）",
+              meta: { via: "issues/[id]/resolve", issueId: id },
+            });
             await tx.task.update({
               where: { id: taskId },
-              data: { status: "DONE", completedAt: new Date() },
+              data: { completedAt: new Date() },
             });
             task = { id: taskId };
           } catch {
@@ -116,9 +127,18 @@ export const PATCH = apiHandler(
             select: { id: true },
           });
           if (task) {
+            await transitionEntity(tx, {
+              entityType: "Task",
+              entityId: task.id,
+              to: "DONE",
+              actorId: userId,
+              activityAction: "task.complete",
+              reason: "问题闭环：同名任务完成（issue resolve 兑底匹配）",
+              meta: { via: "issues/[id]/resolve", issueId: id },
+            });
             await tx.task.update({
               where: { id: task.id },
-              data: { status: "DONE", completedAt: new Date() },
+              data: { completedAt: new Date() },
             });
           }
         }
@@ -137,21 +157,18 @@ export const PATCH = apiHandler(
           });
         }
 
-        // ── 动作⑥：PG NOTIFY（§9.4）──
+        // ── 动作⑥：PG NOTIFY（§9.4；共享 pgNotify 参数化发射器，DataFlow V2）──
         // ① message:new：广播更新后的 ISSUE 消息
-        await tx.$executeRaw`SELECT pg_notify('im_events', ${JSON.stringify({
-          event: "message:new",
-          conversationId: issueId,
-        })})`;
+        await pgNotify(tx, { event: "message:new", conversationId: issueId });
         // ② notify:push：实时通知上报人
         if (reporterId) {
-          await tx.$executeRaw`SELECT pg_notify('im_events', ${JSON.stringify({
+          await pgNotify(tx, {
             event: "notify:push",
             userId: reporterId,
             title: `问题已处理：${conversation.name ?? ""}`,
             body: `处理方案：${body.solution}`,
             link: `/messages?conversation=${issueId}`,
-          })})`;
+          });
         }
 
         return {

@@ -17,6 +17,7 @@ import { prisma } from "@/lib/prisma";
 import { apiHandler, ok, requireAuth, ApiError } from "@/lib/api-helpers";
 import { requireCan, invalidateProject } from "@/lib/permission";
 import { emitEntityChanged } from "@/lib/entity-sync";
+import { transitionEntity } from "@/lib/transition";
 
 export const dynamic = "force-dynamic";
 
@@ -44,24 +45,36 @@ export const POST = apiHandler<Ctx>(
     }
 
     const updated = await prisma.$transaction(async (tx) => {
+      // ★ status 走统一入口（DataFlow V2）；已 SKIPPED 时幂等零写入，仅更新 note
+      const t = await transitionEntity(tx, {
+        entityType: "Phase",
+        entityId: id,
+        to: "SKIPPED",
+        actorId: user.userId,
+        isAdmin: user.role === "ADMIN",
+        reason: body.skippedNote,
+        meta: { via: "POST /api/phases/:id/skip" },
+      });
       const row = await tx.phase.update({
         where: { id: id },
-        data: { status: "SKIPPED", skippedNote: body.skippedNote },
+        data: { skippedNote: body.skippedNote },
         include: { owner: { select: { id: true, name: true, avatar: true } } },
       });
-      await tx.activityLog.create({
-        data: {
-          projectId: phase.projectId,
-          userId: user.userId,
-          action: "phase.skip",
-          detail: {
-            phaseId: phase.id,
-            phaseCode: phase.code,
-            status: [phase.status, "SKIPPED"],
-            skippedNote: body.skippedNote,
+      if (t.changed) {
+        await tx.activityLog.create({
+          data: {
+            projectId: phase.projectId,
+            userId: user.userId,
+            action: "phase.skip",
+            detail: {
+              phaseId: phase.id,
+              phaseCode: phase.code,
+              status: [phase.status, "SKIPPED"],
+              skippedNote: body.skippedNote,
+            },
           },
-        },
-      });
+        });
+      }
       return row;
     });
 
