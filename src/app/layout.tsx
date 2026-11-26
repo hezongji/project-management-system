@@ -44,7 +44,7 @@ export default function RootLayout({
                         <body className={inter.variable}>
                                 <ThemeProvider
                                         attribute="class"
-                                        defaultTheme="light"
+                                        defaultTheme={process.env.NEXT_PUBLIC_DEFAULT_THEME || "light"}
                                         themes={[
                                                 "light",
                                                 "dark",
