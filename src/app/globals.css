@@ -288,7 +288,7 @@
     --accent-foreground: 240 3% 12%;
     --destructive: 4 100% 59%;          /* 系统红 #FF3B30 */
     --destructive-foreground: 0 0% 100%;
-    --border: 240 8% 88%;               /* 分隔线（macOS separator 近似） */
+    --border: 240 9% 90%;               /* 分隔线（macOS separator 近似，更淡） */
     --input: 240 8% 88%;
     --ring: 211 100% 50%;
     --radius: 0.75rem;                  /* macOS 12px 圆角 */
@@ -316,7 +316,7 @@
   /* ── macOS 深色（石墨）：单色钢蓝一色贯穿，克制冷灰 ── */
   .macos-dark {
     --background: 240 5% 11%;           /* 石墨底 #1B1B1F */
-    --foreground: 240 6% 93%;           /* #EAEAEF */
+    --foreground: 240 6% 91%;           /* #E5E5EA（近系统标签色，非纯白） */
     --card: 240 4% 15%;                 /* 浮层 #252529 */
     --card-foreground: 240 6% 93%;
     --popover: 240 5% 17.5%;
@@ -331,7 +331,7 @@
     --accent-foreground: 240 6% 93%;
     --destructive: 4 100% 65%;          /* #FF453A */
     --destructive-foreground: 0 0% 100%;
-    --border: 240 5% 26%;               /* hairline（暗色下保卡片轮廓） */
+    --border: 240 5% 22%;               /* hairline（macOS 分隔线极细，暗色压到 22%） */
     --input: 240 5% 26%;
     --ring: 211 100% 52%;
     --radius: 0.75rem;
@@ -875,6 +875,36 @@
   -webkit-backdrop-filter: blur(28px) saturate(180%);
   backdrop-filter: blur(28px) saturate(180%);
   border-right-color: hsl(var(--foreground) / 0.08) !important;
+}
+
+/* ── 侧栏渐层：模拟 macOS vibrancy 的上下明暗差 ── */
+.macos aside {
+  background-image: linear-gradient(
+    180deg,
+    hsl(0 0% 100% / 0.55) 0%,
+    hsl(0 0% 100% / 0.12) 42%,
+    hsl(240 20% 88% / 0.28) 100%
+  );
+}
+.macos-dark aside {
+  background-image: linear-gradient(
+    180deg,
+    hsl(0 0% 100% / 0.05) 0%,
+    hsl(0 0% 0% / 0.10) 55%,
+    hsl(0 0% 0% / 0.20) 100%
+  );
+}
+
+/* ── 深色标题：冷调浅灰（不用纯白，符合「标题随主题色调」铁律） ── */
+.macos-dark h1,
+.macos-dark h2,
+.macos-dark h3 {
+  color: hsl(214 18% 94%);
+}
+.macos h1,
+.macos h2,
+.macos h3 {
+  color: hsl(240 6% 13%);
 }
 
 /* ── 顶栏：更薄的分隔线 + 轻模糊（macOS 工具栏） ── */
