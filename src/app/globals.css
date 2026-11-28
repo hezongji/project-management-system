@@ -978,9 +978,9 @@
     'SF Pro', 'Geist Variable', 'Helvetica Neue',
     /* 中文：苹果苹方优先，其次冬青黑体，再退开源 Noto Sans SC */ 'PingFang SC',
     'Hiragino Sans GB',
-    /* 本机安装的 MiSans（小米，免费商用，形近苹方）优先于内置 Noto */
-    'MiSans', 'MiSans Medium', 'MiSans Semibold', 'Noto Sans SC Variable', 'Microsoft YaHei UI',
-    'Microsoft YaHei', sans-serif;
+    /* 本机安装的 MiSans（小米，免费商用，形近苹方）优先于内置 Noto */ 'MiSans',
+    'MiSans Medium', 'MiSans Semibold', 'Noto Sans SC Variable',
+    'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
   --app-font-mono:
     'SF Mono', 'SFMono-Regular', ui-monospace, 'Geist Mono Variable', Menlo,
     Consolas, 'Liberation Mono', monospace;

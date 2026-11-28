@@ -23,6 +23,7 @@ import { prisma } from '@/lib/prisma'
 import { apiHandler, ok, ApiError } from '@/lib/api-helpers'
 import { requireAdmin } from '@/lib/admin'
 import { logDelete } from '@/lib/delete-helpers'
+import { purgeProjectFiles } from '@/lib/file-storage'
 import type { Prisma } from '@prisma/client'
 
 export const dynamic = 'force-dynamic'
@@ -115,10 +116,17 @@ async function cleanupDraftPurchaseOrders(tx: Prisma.TransactionClient): Promise
   return result.count
 }
 
-/** 空项目：判定即 where，直接批量删（关联表均已 none，无级联负担；ActivityLog.projectId 随 SetNull 解链） */
-async function cleanupEmptyProjects(tx: Prisma.TransactionClient): Promise<number> {
-  const result = await tx.project.deleteMany({ where: emptyProjectWhere() })
-  return result.count
+/** 空项目：判定即 where，直接批量删（关联表均已 none，无级联负担；ActivityLog.projectId 随 SetNull 解链）。
+ *  2026-11-28 审计修复：返回待删 id 集，磁盘清理（uploads/{projectId}/）由调用方在事务外执行 */
+async function cleanupEmptyProjects(
+  tx: Prisma.TransactionClient
+): Promise<{ count: number; ids: string[] }> {
+  const ids = (
+    await tx.project.findMany({ where: emptyProjectWhere(), select: { id: true } })
+  ).map((p) => p.id)
+  if (ids.length === 0) return { count: 0, ids: [] }
+  const result = await tx.project.deleteMany({ where: { id: { in: ids } } })
+  return { count: result.count, ids }
 }
 
 /**
@@ -171,12 +179,18 @@ export const POST = apiHandler(async (request: NextRequest) => {
     )
   }
 
+  // 事务内导出待磁盘清理的项目 id 集合（空项目通道用，事务外统一清盘）
+  let emptyProjectIds: string[] = []
   const deleted = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
     switch (type as CleanupType) {
       case 'draftPurchaseOrders':
         return cleanupDraftPurchaseOrders(tx)
       case 'emptyProjects':
-        return cleanupEmptyProjects(tx)
+        // 磁盘清理在事务外执行（磁盘 IO 不进事务，避免持锁时长放大）
+        return cleanupEmptyProjects(tx).then((r) => {
+          emptyProjectIds = r.ids
+          return r.count
+        })
       case 'emptyPhases':
         return cleanupEmptyPhases(tx)
       case 'unusedExternalOrgs':
@@ -186,11 +200,25 @@ export const POST = apiHandler(async (request: NextRequest) => {
     }
   })
 
+  // 磁盘文件卷同步清除（2026-11-28 审计修复：uploads/{projectId}/ 物理孤儿）
+  let diskFilesPurged = 0
+  for (const id of emptyProjectIds) {
+    const diskPurge = await purgeProjectFiles(id)
+    if (!diskPurge.purged) {
+      console.error(
+        `[cleanup:emptyProjects] 磁盘文件清理失败 projectId=${id}: ${diskPurge.error}`,
+      )
+    }
+    diskFilesPurged += diskPurge.fileCount
+  }
+  emptyProjectIds = []
+
   await logDelete(user.userId, `cleanup:${type}`, 'batch', {
     type,
     deleted,
+    diskFilesPurged,
     cleanedAt: new Date().toISOString(),
   })
 
-  return ok({ type, deleted }, `已清理 ${deleted} 条「${type}」`)
+  return ok({ type, deleted, diskFilesPurged }, `已清理 ${deleted} 条「${type}」`)
 })

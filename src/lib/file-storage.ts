@@ -146,6 +146,44 @@ export async function projectUsedBytes(projectId: string, tx?: Prisma.Transactio
   return agg._sum.size ?? 0
 }
 
+/**
+ * 项目文件卷整体清除（删除工程 §2.4 补遗：项目物理删除后，uploads/{projectId}/ 磁盘
+ * 目录不再被任何 DB 行引用，必须同步清除，否则孤儿文件无限累积）。
+ *
+ * 设计约束：
+ *   - 磁盘清理失败【不抛错】：此时 DB 事务已提交、File 行已删，磁盘残留仅是垃圾文件，
+ *     不应阻断用户删除流程；调用方依据返回值决定是否告警。
+ *   - 目录不存在视为成功（幂等，重复调用安全）。
+ */
+export async function purgeProjectFiles(projectId: string): Promise<{
+  purged: boolean
+  fileCount: number
+  error?: string
+}> {
+  const root = fileRoot()
+  const dir = path.resolve(root, projectId)
+  // 越界防御（同 resolveStoredFile）：拼出的目录必须仍在 FILE_ROOT 之下
+  const rel = path.relative(root, dir)
+  if (rel.startsWith('..') || path.isAbsolute(rel) || rel === '') {
+    return { purged: false, fileCount: 0, error: 'invalid project path' }
+  }
+  try {
+    let fileCount = 0
+    const countFiles = async (d: string): Promise<void> => {
+      const entries = await fs.readdir(d, { withFileTypes: true })
+      for (const e of entries) {
+        if (e.isDirectory()) await countFiles(path.join(d, e.name))
+        else fileCount++
+      }
+    }
+    try { await countFiles(dir) } catch { /* 目录不存在 → fileCount=0 */ }
+    await fs.rm(dir, { recursive: true, force: true })
+    return { purged: true, fileCount }
+  } catch (e) {
+    return { purged: false, fileCount: 0, error: e instanceof Error ? e.message : String(e) }
+  }
+}
+
 // ───────────────────────────── 流式响应（下载/预览共用） ─────────────────────────────
 
 export interface StreamFileOptions {

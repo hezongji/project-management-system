@@ -37,6 +37,7 @@ import {
   visibleProjectFilter,
 } from "@/lib/data-visibility";
 import { emitEntityChanged } from "@/lib/entity-sync";
+import { purgeProjectFiles } from "@/lib/file-storage";
 
 export const dynamic = "force-dynamic";
 
@@ -269,6 +270,8 @@ export const PATCH = apiHandler<Ctx>(
           projectId: id,
           userId: user.userId,
           action: "project.update",
+          // SAFETY: detail 来自本路由 zod 白名单校验后的纯 JSON 字面量（无函数/循环引用），
+          // 运行时结构满足 Prisma.InputJsonValue；断言仅统一类型口径，不引入运行时风险
           detail: detail as unknown as Prisma.InputJsonValue,
         },
       });
@@ -382,11 +385,18 @@ export const DELETE = apiHandler<Ctx>(
       // 3) 明细级联（显式删除以精确统计）
       //    文件必须先删：File.requirementId 为 SET NULL，随条目删除会留孤儿记录
       const files = await tx.file.deleteMany({ where: { projectId: id } });
-      const urgeRecords = requirementIds.length
-        ? await tx.urgeRecord.deleteMany({
-            where: { requirementId: { in: requirementIds } },
-          })
-        : { count: 0 };
+      // 催办清理加固（2026-11-28 审计）：UrgeRecord 无 FK；原 requirementId-in 在
+      // 条目集与催办记录不同步时会漏删 → 加 projectId 直删条件兕底
+      const urgeRecords = await tx.urgeRecord.deleteMany({
+        where: {
+          OR: [
+            { projectId: id },
+            ...(requirementIds.length
+              ? [{ requirementId: { in: requirementIds } }]
+              : []),
+          ],
+        },
+      });
       const todoBranches = [
         ...(taskIds.length
           ? [{ sourceType: "TASK" as const, sourceId: { in: taskIds } }]
@@ -492,18 +502,28 @@ export const DELETE = apiHandler<Ctx>(
 
     invalidateProject(id);
 
+    // 磁盘文件卷同步清除（2026-11-28 审计修复：uploads/{projectId}/ 物理孤儿）
+    // 放事务外：DB 已提交，磁盘失败不阻断删除流程（见 purgeProjectFiles 设计约束）
+    const diskPurge = await purgeProjectFiles(id);
+    if (!diskPurge.purged) {
+      console.error(
+        `[project-delete] 磁盘文件清理失败 projectId=${id}: ${diskPurge.error}`,
+      );
+    }
+
     // 审计留痕（§2.5）：项目行已删，projectId 必须留空（ActivityLog.projectId FK）
     await logDelete(user.userId, "project", id, {
       code: project.code,
       name: project.name,
       ...deleted,
+      diskFilesPurged: diskPurge.fileCount,
     });
 
     // 数据同步根治（WP6）：项目删除成功 → 广播 entity:changed
     await emitEntityChanged("project", id);
 
     return ok(
-      { id: id, code: project.code, name: project.name, deleted },
+      { id: id, code: project.code, name: project.name, deleted, diskFilesPurged: diskPurge.fileCount },
       "项目已删除",
     );
   },

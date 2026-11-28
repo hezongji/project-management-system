@@ -37,6 +37,7 @@ import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { apiHandler, ok, ApiError } from '@/lib/api-helpers'
 import { requireAdmin } from '@/lib/admin'
+import { purgeProjectFiles } from '@/lib/file-storage'
 import type { Prisma } from '@prisma/client'
 
 export const dynamic = 'force-dynamic'
@@ -184,18 +185,29 @@ export const POST = apiHandler(async (request: NextRequest) => {
   )
 
   // 审计留痕（仅正式执行）：projectId 必须为 null（项目行已删，ActivityLog.projectId FK）
+  // 磁盘文件卷同步清除（2026-11-28 审计修复）：uploads/{projectId}/ 物理孤儿
+  let diskPurge: { purged: boolean; fileCount: number; error?: string } | null = null
   if (!dryRun) {
+    diskPurge = await purgeProjectFiles(projectId)
+    if (!diskPurge.purged) {
+      console.error(
+        `[force-cleanup] 磁盘文件清理失败 projectId=${projectId}: ${diskPurge.error}`,
+      )
+    }
     await prisma.activityLog.create({
       data: {
         projectId: null,
         userId: user.userId,
         action: 'FORCE_CLEANUP',
+        // SAFETY: detail 全部由本路由内构造的纯 JSON 字面量组成（counts 为 number 表），
+        // 运行时满足 Prisma.InputJsonValue；断言仅统一类型口径，不引入运行时风险
         detail: {
           target: 'project',
           projectId: project.id,
           code: project.code,
           name: project.name,
           deleted,
+          diskFilesPurged: diskPurge?.fileCount ?? 0,
         } as unknown as Prisma.InputJsonValue,
       },
     })
@@ -208,6 +220,7 @@ export const POST = apiHandler(async (request: NextRequest) => {
       name: project.name,
       dryRun,
       deleted,
+      diskFilesPurged: diskPurge?.fileCount ?? 0,
     },
     dryRun
       ? `试运行完成：项目「${project.code}」可清理数据如下（未执行删除）`
