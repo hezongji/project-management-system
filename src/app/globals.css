@@ -1173,3 +1173,31 @@
 .macos-dark .input {
   box-shadow: inset 0 1px 2px hsl(var(--shadow-color) / 0.06);
 }
+
+/* ── 侧边栏 v2（2026-11-29）：可变宽度变量 + 拖拽态 + 浮出菜单动效 ── */
+:root {
+  --sb-w: 16rem; /* 默认 256px；Sidebar 运行时覆写（展开=拖拽宽度 220-340px，折叠=64px） */
+}
+.sb-resizing,
+.sb-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+@keyframes sb-flyout-in {
+  from {
+    opacity: 0;
+    transform: translateX(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+.sb-flyout-in {
+  animation: sb-flyout-in 0.16s ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sb-flyout-in {
+    animation: none;
+  }
+}
