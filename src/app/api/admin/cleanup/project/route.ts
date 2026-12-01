@@ -84,17 +84,21 @@ export const POST = apiHandler(async (request: NextRequest) => {
       }
 
       // 无 FK 关联表（待办/通知）的定位源：删除前先收集源实体 id
-      const [taskRows, phaseRows, requirementRows, purchaseRequestRows] =
+      const [taskRows, phaseRows, requirementRows, purchaseRequestRows, purchaseOrderRows] =
         await Promise.all([
           tx.task.findMany({ where: { projectId }, select: { id: true } }),
           tx.phase.findMany({ where: { projectId }, select: { id: true } }),
           tx.fileRequirement.findMany({ where: { projectId }, select: { id: true } }),
           tx.purchaseRequest.findMany({ where: { projectId }, select: { id: true } }),
+          // ★ 巡检修复：订单推进/到货登记的通知 link 是 /purchase?orderId=<id>，
+          // 原先只清 requestId 分支，强清后通知中心残留指向已删订单的死通知
+          tx.purchaseOrder.findMany({ where: { projectId }, select: { id: true } }),
         ])
       const taskIds = taskRows.map((r) => r.id)
       const phaseIds = phaseRows.map((r) => r.id)
       const requirementIds = requirementRows.map((r) => r.id)
       const purchaseRequestIds = purchaseRequestRows.map((r) => r.id)
+      const purchaseOrderIds = purchaseOrderRows.map((r) => r.id)
 
       // ── 采购链（GoodsArrivalItem.orderItemId 隐式 Restrict → 最先删）──
       await runStep('goodsArrivalItems', tx.goodsArrivalItem, {
@@ -168,6 +172,7 @@ export const POST = apiHandler(async (request: NextRequest) => {
           { link: { startsWith: `/projects/${projectId}/` } },
           { link: { startsWith: `/files?projectId=${projectId}` } },
           ...purchaseRequestIds.map((rid) => ({ link: `/purchase?requestId=${rid}` })),
+          ...purchaseOrderIds.map((oid) => ({ link: `/purchase?orderId=${oid}` })),
         ],
       })
 
