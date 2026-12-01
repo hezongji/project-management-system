@@ -14,6 +14,7 @@ import {
   okPage,
   created,
   parsePagination,
+  parseEnumParam,
   requireAuth,
   ApiError,
 } from "@/lib/api-helpers";
@@ -25,7 +26,11 @@ import {
   maskPurchaseFinance,
 } from "@/lib/data-visibility";
 import { emitEntityChanged } from "@/lib/entity-sync";
-import type { Prisma } from "@prisma/client";
+import {
+  type Prisma,
+  SupplierRequestStatus,
+  PurchaseCategory,
+} from "@prisma/client";
 import { z } from "zod";
 import { transitionEntity } from '@/lib/transition'
 
@@ -79,10 +84,20 @@ export const GET = apiHandler(async (request: NextRequest) => {
   const user = requireAuth(request);
   const { page, limit, skip } = parsePagination(request);
   const { searchParams } = new URL(request.url);
-  const status = searchParams.get("status");
+  // ★ issue #1：枚举型 query 参数前置校验，非法值 400 而非 Prisma 报错 500
+  const status = parseEnumParam(
+    searchParams.get("status"),
+    Object.values(SupplierRequestStatus),
+    "status",
+  );
   const projectId = searchParams.get("projectId");
   const supplierId = searchParams.get("supplierId");
-  const category = searchParams.get("category"); // ★ 页面筛选接线补参：类别维度（模型有 category 字段）
+  // ★ 页面筛选接线补参：类别维度（模型有 category 字段）
+  const category = parseEnumParam(
+    searchParams.get("category"),
+    Object.values(PurchaseCategory),
+    "category",
+  );
 
   // ★ Step3：可见性统一走 visibleSupplierRequestScope（硬性要求 C：ADMIN/采购部全量；
   // 其余=创建人 ∪ 溯源清单发布人 ∪ 被授权，项目成员不再可见）
@@ -90,14 +105,10 @@ export const GET = apiHandler(async (request: NextRequest) => {
 
   const where: Prisma.SupplierRequestWhereInput = {
     ...visibility,
-    ...(status && {
-      status: status as Prisma.EnumSupplierRequestStatusFilter["equals"],
-    }),
+    ...(status && { status }),
     ...(projectId && { projectId }),
     ...(supplierId && { supplierId }), // = 匹配：supplierId 可空时 NULL 记录不命中，只返回已绑定该供应商的记录
-    ...(category && {
-      category: category as Prisma.EnumPurchaseCategoryFilter["equals"],
-    }),
+    ...(category && { category }),
   };
 
   const [items, total] = await Promise.all([

@@ -14,6 +14,7 @@ import {
   okPage,
   created,
   parsePagination,
+  parseEnumParam,
   requireAuth,
   ApiError,
 } from "@/lib/api-helpers";
@@ -23,7 +24,11 @@ import {
   maskPurchaseFinance,
 } from "@/lib/data-visibility";
 import { emitEntityChanged } from "@/lib/entity-sync";
-import type { Prisma } from "@prisma/client";
+import {
+  type Prisma,
+  PurchaseRequestStatus,
+  PurchaseCategory,
+} from "@prisma/client";
 import { z } from "zod";
 
 export const dynamic = "force-dynamic";
@@ -73,22 +78,28 @@ export const GET = apiHandler(async (request: NextRequest) => {
   const user = requireAuth(request);
   const { page, limit, skip } = parsePagination(request);
   const { searchParams } = new URL(request.url);
-  const status = searchParams.get("status");
+  // ★ issue #1：枚举型 query 参数前置校验，非法值 400 而非 Prisma 报错 500
+  const status = parseEnumParam(
+    searchParams.get("status"),
+    Object.values(PurchaseRequestStatus),
+    "status",
+  );
   const projectId = searchParams.get("projectId");
-  const category = searchParams.get("category"); // ★ 页面筛选接线补参：类别维度（模型有 category 字段）
+  // ★ 页面筛选接线补参：类别维度（模型有 category 字段）
+  const category = parseEnumParam(
+    searchParams.get("category"),
+    Object.values(PurchaseCategory),
+    "category",
+  );
 
   // 可见性：ADMIN/采购部全量；其余=我提的 ∪ 成员项目的
   const visibility = await visiblePurchaseRequestFilter(user.userId, user.role);
 
   const where: Prisma.PurchaseRequestWhereInput = {
     ...visibility,
-    ...(status && {
-      status: status as Prisma.EnumPurchaseRequestStatusFilter["equals"],
-    }),
+    ...(status && { status }),
     ...(projectId && { projectId }),
-    ...(category && {
-      category: category as Prisma.EnumPurchaseCategoryFilter["equals"],
-    }),
+    ...(category && { category }),
   };
 
   const [items, total] = await Promise.all([
