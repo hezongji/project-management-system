@@ -201,6 +201,35 @@ export function parsePagination(request: NextRequest, defaultLimit = 20): Parsed
   return { page, limit, skip: (page - 1) * limit }
 }
 
+// ───────────────────────────── 枚举 query 参数校验 ─────────────────────────────
+
+/**
+ * 枚举型 query 参数校验（GitHub issue #1）：
+ * 列表接口的 ?status= / ?category= 此前被 `as Prisma.EnumXxxFilter["equals"]` 原样强转进 where，
+ * 非法字符串要到 Prisma 层才抛校验错误，再被 handleApiError 兜成 500。
+ * 在路由层前置校验：非法值 → throw ApiError(400)，提示含参数名与允许值列表。
+ *
+ * - raw 为 null / undefined / '' → 返回 undefined（未传该参数，保持不筛选的原行为）
+ * - raw ∈ allowed → 原样返回（类型收窄为 T，可直接作 Prisma 枚举过滤值）
+ *
+ * 用法：
+ *   const status = parseEnumParam(searchParams.get('status'), Object.values(PurchaseOrderStatus), 'status')
+ *   ...(status && { status }),
+ */
+export function parseEnumParam<T extends string>(
+  raw: string | null | undefined,
+  allowed: readonly T[],
+  label: string
+): T | undefined {
+  if (raw == null || raw === '') return undefined
+  if (!(allowed as readonly string[]).includes(raw)) {
+    throw ApiError.badRequest(
+      `无效的 ${label} 参数：${raw}（允许值：${allowed.join(' / ')}）`
+    )
+  }
+  return raw as T
+}
+
 // ───────────────────────────── 鉴权中间件 ─────────────────────────────
 
 /**

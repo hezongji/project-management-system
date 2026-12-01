@@ -15,6 +15,7 @@ import {
   ok,
   created,
   parsePagination,
+  parseEnumParam,
   requireAuth,
   ApiError,
 } from "@/lib/api-helpers";
@@ -28,7 +29,11 @@ import {
 import { requireCan } from "@/lib/permission";
 import { nextPurchaseOrderCode } from "@/lib/purchase-codes";
 import { emitEntityChanged } from "@/lib/entity-sync";
-import type { Prisma } from "@prisma/client";
+import {
+  type Prisma,
+  PurchaseOrderStatus,
+  PurchaseCategory,
+} from "@prisma/client";
 import { z } from "zod";
 
 export const dynamic = "force-dynamic";
@@ -87,22 +92,27 @@ export const GET = apiHandler(async (request: NextRequest) => {
   const user = requireAuth(request);
   const { page, limit, skip } = parsePagination(request);
   const { searchParams } = new URL(request.url);
-  const status = searchParams.get("status");
+  // ★ issue #1：枚举型 query 参数前置校验，非法值 400 而非 Prisma 报错 500
+  const status = parseEnumParam(
+    searchParams.get("status"),
+    Object.values(PurchaseOrderStatus),
+    "status",
+  );
   const projectId = searchParams.get("projectId");
-  const category = searchParams.get("category");
+  const category = parseEnumParam(
+    searchParams.get("category"),
+    Object.values(PurchaseCategory),
+    "category",
+  );
   const supplierId = searchParams.get("supplierId");
 
   const visibility = await visiblePurchaseOrderFilter(user.userId, user.role);
 
   const where: Prisma.PurchaseOrderWhereInput = {
     ...visibility,
-    ...(status && {
-      status: status as Prisma.EnumPurchaseOrderStatusFilter["equals"],
-    }),
+    ...(status && { status }),
     ...(projectId && { projectId }),
-    ...(category && {
-      category: category as Prisma.EnumPurchaseCategoryFilter["equals"],
-    }),
+    ...(category && { category }),
     ...(supplierId && { supplierId }),
   };
 
