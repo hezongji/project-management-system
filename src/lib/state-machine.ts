@@ -76,7 +76,10 @@ export const TRANSITIONS: Record<
   },
   PurchaseRequest: {
     DRAFT: ['SUBMITTED'],
-    SUBMITTED: ['PROCESSING', 'REJECTED'],
+    // ★ 2026-12-02 super-agent 巡检修复（bug #3）：补 SUBMITTED→DECOMPOSED 边。
+    //   import / supplier-requests POST / [id] decompose 三处业务门槛均已允许从 SUBMITTED 直接分解，
+    //   但白名单缺边导致 transitionEntity 恒 403（import 路由从未成功过）。跳过受理直接分解是合法业务。
+    SUBMITTED: ['PROCESSING', 'DECOMPOSED', 'REJECTED'],
     REJECTED: ['SUBMITTED'], // 驳回修改后重提
     PROCESSING: ['DECOMPOSED', 'REJECTED'],
     DECOMPOSED: ['COMPLETED', 'REJECTED'],
