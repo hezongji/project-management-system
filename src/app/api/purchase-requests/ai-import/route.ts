@@ -254,8 +254,12 @@ export const POST = apiHandler(async (request: NextRequest) => {
         })
 
         // 回写 allocatedQty
-        for (const { itemId } of rowsInGroup) {
-          const row = body.rows.find((_, i) => pr.items[i]?.id === itemId)
+        // ★ 修复（2026-12-02 super-agent 巡检）：原先 `body.rows.find((_, i) => pr.items[i]?.id === itemId)`
+        //   假设 include 返回的 pr.items 与 body.rows 同序，但无 orderBy 的 include 顺序由 DB 决定，
+        //   错位时会匹配到错行或 undefined → allocatedQty 漏回写/回写错数量。
+        //   rowsInGroup 本来就带 rowIdx，直接用它，不再反查。
+        for (const { itemId, rowIdx } of rowsInGroup) {
+          const row = body.rows[rowIdx]
           if (row) {
             await tx.purchaseRequestItem.update({
               where: { id: itemId },
