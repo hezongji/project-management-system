@@ -120,7 +120,10 @@ export const POST = apiHandler(async (request: NextRequest) => {
           })),
         },
       },
-      include: { items: true },
+      // ★ 修复（2026-12-02 super-agent 巡检）：include 必须显式按 id 排序。PurchaseRequestItem 无 createdAt，
+      //   嵌套 create 的 cuid 按 body.rows 顺序递增生成，ORDER BY id 即插入顺序（生产库已验证）；
+      //   无 orderBy 时下游 request.items[idx] 与 body.rows[idx] 错位 → SR 溯源 itemId 错、allocatedQty 回写错。
+      include: { items: { orderBy: { id: 'asc' } } },
     })
 
     // 2. ★ 品牌为主键分组（方案 §5.3）+ 组内合并同类项
@@ -232,9 +235,9 @@ export const POST = apiHandler(async (request: NextRequest) => {
         title: sr.title,
       })
 
-      // 回写 allocatedQty
-      for (const { itemId } of rowsInGroup) {
-        const r = body.rows.find((_, i) => request.items[i]?.id === itemId)
+      // 回写 allocatedQty（直接用 rowIdx 取源行，不再反查 request.items）
+      for (const { itemId, rowIdx } of rowsInGroup) {
+        const r = body.rows[rowIdx]
         if (r) {
           await tx.purchaseRequestItem.update({
             where: { id: itemId },

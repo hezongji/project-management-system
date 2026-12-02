@@ -127,7 +127,10 @@ export const POST = apiHandler(async (request: NextRequest) => {
             })),
           },
         },
-        include: { items: true },
+        // ★ 修复（2026-12-02 super-agent 巡检）：include 必须显式按 id 排序。PurchaseRequestItem 无 createdAt，
+        //   而嵌套 create 的 cuid 按 body.rows 顺序递增生成，ORDER BY id 即插入顺序（已在生产库验证 94 行单调）；
+        //   无 orderBy 时 DB 返回顺序不定，下游 pr.items[idx] 与 body.rows[idx] 错位 → SR 溯源 itemId 错、allocatedQty 回写错。
+        include: { items: { orderBy: { id: 'asc' } } },
       })
 
       // ── 2. 按品牌分组 → SupplierRequest（组内合并同类项）──
@@ -254,10 +257,8 @@ export const POST = apiHandler(async (request: NextRequest) => {
         })
 
         // 回写 allocatedQty
-        // ★ 修复（2026-12-02 super-agent 巡检）：原先 `body.rows.find((_, i) => pr.items[i]?.id === itemId)`
-        //   假设 include 返回的 pr.items 与 body.rows 同序，但无 orderBy 的 include 顺序由 DB 决定，
-        //   错位时会匹配到错行或 undefined → allocatedQty 漏回写/回写错数量。
-        //   rowsInGroup 本来就带 rowIdx，直接用它，不再反查。
+        // ★ 修复（2026-12-02 super-agent 巡检）：include 必须显式按 id 排序（见上方 include 处注释），
+        //   rowIdx 直接取源行，不再用 body.rows.find 反查。
         for (const { itemId, rowIdx } of rowsInGroup) {
           const row = body.rows[rowIdx]
           if (row) {
