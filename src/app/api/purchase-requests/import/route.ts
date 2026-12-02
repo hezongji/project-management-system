@@ -4,6 +4,7 @@ import { Prisma, PurchaseCategory } from '@prisma/client'
 import { apiHandler, created, requireAuth, ApiError } from '@/lib/api-helpers'
 import { z } from 'zod'
 import { transitionEntity } from '@/lib/transition'
+import { getUserDeptName, isPurchaseDept } from '@/lib/data-visibility'
 
 /**
  * /api/purchase-requests/import —— ★ V3 Excel 清单导入 + 品牌汇总分解（2026-08-22，见 v3 方案 §5.3）
@@ -57,6 +58,13 @@ function normalizeBrand(raw: string | null | undefined): string {
 
 export const POST = apiHandler(async (request: NextRequest) => {
   const user = requireAuth(request)
+
+  // 仅采购部/ADMIN 可导入并分解清单（分解动作是采购职责，与 supplier-requests POST 同口径）
+  const deptName = await getUserDeptName(user.userId)
+  if (user.role !== 'ADMIN' && !isPurchaseDept(deptName)) {
+    throw ApiError.forbidden('仅采购部可导入并分解清单')
+  }
+
   const raw = await request.json().catch(() => {
     throw ApiError.badRequest('请求体必须是 JSON')
   })

@@ -229,12 +229,18 @@ export async function visiblePurchaseRequestScope(
   }
 }
 
+/**
+ * 采购订单可见过滤：ADMIN / 采购部 / 财务部 → 全量；
+ * 财务部须能看订单——「登记付款·备货」等流转是财务职责（见 purchase-workflow.ADVANCE_ACTIONS）。
+ */
 export async function visiblePurchaseOrderScope(
   userId: string,
   role: string,
 ): Promise<Prisma.PurchaseOrderWhereInput> {
   if (!userId || role === 'ADMIN') return {}
-  if (isPurchaseDept(await getUserDeptName(userId))) return {}
+  const deptName = await getUserDeptName(userId)
+  if (isPurchaseDept(deptName)) return {}
+  if (deptName && deptName.includes(FINANCE_DEPT_KEYWORD)) return {}
   // 单据级授权（PurchaseScopeGrant）未接线，2026-09-02 评测 fix-2 移除。
   return {
     OR: [

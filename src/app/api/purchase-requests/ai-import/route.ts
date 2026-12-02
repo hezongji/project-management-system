@@ -6,6 +6,7 @@ import { orderNotifyTargets } from '@/lib/purchase-workflow'
 import { Prisma, type PurchaseCategory } from '@prisma/client'
 import { z } from 'zod'
 import { transitionEntity } from '@/lib/transition'
+import { getUserDeptName, isPurchaseDept } from '@/lib/data-visibility'
 
 /**
  * /api/purchase-requests/ai-import —— ★ 2026-08-25 AI 工作台导入（采购模块重构）
@@ -55,6 +56,13 @@ function normalizeBrand(raw: string | null | undefined): string {
 
 export const POST = apiHandler(async (request: NextRequest) => {
   const user = requireAuth(request)
+
+  // 仅采购部/ADMIN 可使用 AI 导入工作台（分解/下单动作是采购职责）
+  const deptName = await getUserDeptName(user.userId)
+  if (user.role !== 'ADMIN' && !isPurchaseDept(deptName)) {
+    throw ApiError.forbidden('仅采购部可使用 AI 导入工作台')
+  }
+
   const raw = await request.json().catch(() => {
     throw ApiError.badRequest('请求体必须是 JSON')
   })

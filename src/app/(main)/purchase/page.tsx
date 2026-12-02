@@ -1140,9 +1140,11 @@ function PurchasePageInner() {
           >
             <ClipboardList className="mr-1 h-4 w-4" /> 提需求
           </Button>
-          <Button size="sm" onClick={() => setWbOpen(true)}>
-            <Sparkles className="mr-1 h-4 w-4" /> AI 导入清单
-          </Button>
+          {isPurchase && (
+            <Button size="sm" onClick={() => setWbOpen(true)}>
+              <Sparkles className="mr-1 h-4 w-4" /> AI 导入清单
+            </Button>
+          )}
           <Button
             size="sm"
             variant="outline"

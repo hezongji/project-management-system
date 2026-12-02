@@ -57,7 +57,7 @@ export const GET = apiHandler(async (request: NextRequest, { params }: Ctx) => {
   const user = requireAuth(request);
 
   // 可见性（★ Step3 修复 S2 评审 B2）：详情与列表同口径——统一走 visiblePurchaseOrderFilter
-  // （ADMIN/采购部全量；其余=creator/owner/receiver/发布人链路/被授权），不可见=不可达
+  // （ADMIN/采购部/财务部全量；其余=creator/owner/receiver/发布人链路/被授权），不可见=不可达
   const visibility = await visiblePurchaseOrderFilter(user.userId, user.role);
   const order = await prisma.purchaseOrder.findFirst({
     where: { id: id, ...visibility },

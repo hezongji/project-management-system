@@ -1,7 +1,7 @@
 /**
  * /api/purchase-orders —— 采购订单（订单=合同）
  *
- * GET  列表：visiblePurchaseOrderFilter（★ V3 硬性要求 C：ADMIN/采购部全量，
+ * GET  列表：visiblePurchaseOrderFilter（★ V3 硬性要求 C：ADMIN/采购部/财务部全量，
  *      其余=creator/owner/receiver/发布人链路/被授权，不再按成员项目放行）
  *      + 项目/类别/状态/供应商筛选 + 统计卡（待下单/在途/已完成/总金额[按权限脱敏]）
  * POST 创建：采购部 / 项目 OWNER|MANAGER（requireCan edit）/ ADMIN
